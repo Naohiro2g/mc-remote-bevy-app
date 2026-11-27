@@ -1,2 +1,2 @@
-# mc-remote-bevy-sandbox
-Bevy version of mc-remote 'sandbox' world
+# mc-remote-bevy-app
+Bevy Web App for mc-remote sandboxes

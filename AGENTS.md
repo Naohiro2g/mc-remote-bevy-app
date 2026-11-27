@@ -1,6 +1,6 @@
-# mc-remote-bevy-sandbox
+# mc-remote-bevy-app
 
-`mc-remote-bevy-sandbox`は、マイクラリモコンの箱庭をBevyで見る表示（Bevy Web）です。Unity箱庭のserverへ`/ws/sync`でつなぎます。
+`mc-remote-bevy-app`は、マイクラリモコンの参加アプリをBevyで作るもの（Bevy Webアプリ）です。.NET箱庭のserverへ`/ws/sync`でつなぎます。
 
 ## McRemote SSOT
 
@@ -41,7 +41,7 @@ SSOT にアクセスできるまで、McRemote 固有文脈に依存する設計
 
 - BevyとRustの版は、`22-bevy`の「現在地」に従う。使った版を記録する。
 - `/ws/sync`の正本は`Naohiro2g/mc-remote-unity-sandbox`の`docs/unity-sandbox-display-sync_ja.md`。読んだcommitを記録する。Bevyの側で契約を広げない。足りないものは、unity-sandboxへの提案としてknowledgeへ返す。
-- Unity箱庭のserverとUnity Webのsourceを、このrepoへ複製しない。手元では、公開のimageか、unity-sandboxのserverを起動して使う。
+- .NET箱庭のserverとUnity Webアプリのsourceを、このrepoへ複製しない。手元では、公開のimageか、unity-sandboxのserverを起動して使う。
 - Minecraft（Mojang）のtexture、model、音などの素材をcommitしない。自作か、licenseが明確で再配布できるものだけを使い、出どころを記録する。
 - `target/`、webのbuildの成果物など、生成されるものをcommitしない。
 - 公開の配信、release workflow、container imageは、knowledge SSOTで決まるまで足さない。
