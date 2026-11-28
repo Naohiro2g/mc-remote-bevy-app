@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fast-check:
+    name: Fast check (fmt, clippy, sync-core)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: cargo fmt --all -- --check
+      - name: Unit tests (sync-core)
+        run: cargo test --locked -p sync-core
+      - name: Clippy (sync-core)
+        run: cargo clippy --locked -p sync-core --all-targets -- -D warnings
+
+  native-check:
+    name: Native build and clippy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+          components: clippy
+      - name: Install Linux Bevy dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config libx11-dev libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev
+      - uses: Swatinem/rust-cache@v2
+      - name: Check workspace
+        run: cargo check --locked --workspace --all-targets
+      - name: Clippy workspace
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Test workspace
+        run: cargo test --locked --workspace
+
+  wasm-build:
+    name: Wasm (WebGL2) build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+          targets: wasm32-unknown-unknown
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wbg
+        run: |
+          ver="$(awk '
+            /^\[\[package\]\]/ { in_pkg = 1; name = ""; version = ""; next }
+            in_pkg && /^name = / { gsub(/"/, "", $3); name = $3 }
+            in_pkg && /^version = / { gsub(/"/, "", $3); version = $3 }
+            in_pkg && /^$/ { if (name == "wasm-bindgen") { print version; found = 1; exit } in_pkg = 0 }
+            END { if (!found && in_pkg && name == "wasm-bindgen") print version }
+          ' Cargo.lock)"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Wasm (wasm-ci)
+        run: ./scripts/build-web.sh --profile wasm-ci --no-wasm-opt
