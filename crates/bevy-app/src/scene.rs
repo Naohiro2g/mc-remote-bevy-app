@@ -1,13 +1,16 @@
-//! Scene setup, `/ws/sync` world updates, placement highlight, and HUD synchronization.
+//! Scene setup, `/ws/sync` world/chat/pairing/pose synchronization, placement highlight, and HUD sync.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
 use sync_core::coords::{
     Int3, PLOT_COUNT, box_center_and_size, compass_azimuth_deg, compass_dir_index,
     compass_label_en, compass_label_ja, floor_cell, normalize_bounds, plot_origin, relative_cell,
 };
-use sync_core::protocol::{ClientMessage, ServerMessage, parse_server_message};
+use sync_core::protocol::{
+    ClientMessage, ServerMessage, format_pair_result_ja, parse_server_message,
+    sanitize_chat_message,
+};
 use sync_core::world::{BlockKind, BoxId, WorldBox, WorldDiff, WorldState};
 
 use crate::config::AppConfig;
@@ -18,6 +21,7 @@ use crate::transport::{SyncTransport, TransportEvent, TransportStatus};
 use crate::walker::{MainCamera, PlayerWalker};
 
 const HIGHLIGHT_DURATION_SECS: f32 = 0.5;
+const MAX_CHAT_LOG_LINES: usize = 80;
 const DEFAULT_DISPLAY_ORIGIN: Int3 = Int3::new(100, 0, 100);
 
 #[derive(Resource)]
@@ -25,6 +29,32 @@ pub struct WorldRenderState {
     pub world: WorldState,
     pub entities: HashMap<BoxId, Entity>,
     pub has_online_snapshot: bool,
+}
+
+#[derive(Resource)]
+pub struct ChatState {
+    pub lines: VecDeque<String>,
+    pub pending_native_submits: Vec<String>,
+}
+
+impl Default for ChatState {
+    fn default() -> Self {
+        let mut lines = VecDeque::with_capacity(MAX_CHAT_LOG_LINES);
+        lines.push_back("ようこそ！Bevy Webアプリ（.NET箱庭 参加アプリ）".to_owned());
+        Self {
+            lines,
+            pending_native_submits: Vec::new(),
+        }
+    }
+}
+
+impl ChatState {
+    pub fn push_line(&mut self, line: impl Into<String>) {
+        self.lines.push_back(line.into());
+        while self.lines.len() > MAX_CHAT_LOG_LINES {
+            self.lines.pop_front();
+        }
+    }
 }
 
 #[derive(Component)]
@@ -44,6 +74,10 @@ pub struct StatusHudText;
 #[derive(Resource, Default)]
 pub struct HudCache {
     last: Option<HudViewModel>,
+    #[cfg(not(target_arch = "wasm32"))]
+    last_native_typing: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    last_native_input: String,
 }
 
 pub fn setup_scene(
@@ -137,6 +171,7 @@ pub fn setup_scene(
     commands.insert_resource(palette);
     commands.insert_resource(mesh_cache);
     commands.insert_resource(render_state);
+    commands.init_resource::<ChatState>();
     commands.init_resource::<HudCache>();
 }
 
@@ -148,6 +183,7 @@ pub fn sync_world_system(
     keys: Res<ButtonInput<KeyCode>>,
     mut transport: NonSendMut<SyncTransport>,
     mut render_state: ResMut<WorldRenderState>,
+    mut chat_state: ResMut<ChatState>,
     mut walker: ResMut<PlayerWalker>,
     mut highlight: ResMut<HighlightState>,
     mut highlight_query: Query<(&mut Transform, &mut Visibility), With<PlacementHighlight>>,
@@ -159,6 +195,7 @@ pub fn sync_world_system(
         match ev {
             TransportEvent::Opened => {
                 info!("Connected to /ws/sync: {}", config.base_ws_url);
+                walker.pose_sync.on_connected();
             }
             TransportEvent::Closed(reason) => {
                 warn!("/ws/sync disconnected: {reason}");
@@ -166,6 +203,7 @@ pub fn sync_world_system(
             TransportEvent::Message(raw) => match parse_server_message(&raw) {
                 Ok(ServerMessage::Snapshot(snapshot)) => {
                     render_state.has_online_snapshot = true;
+                    let region_count = snapshot.regions.len();
                     let diff = render_state.world.apply_snapshot(&snapshot);
                     apply_world_diff(
                         &mut commands,
@@ -175,6 +213,9 @@ pub fn sync_world_system(
                         &mut meshes,
                         &palette,
                     );
+                    chat_state.push_line(format!(
+                        "[同期] ワールドを再同期しました ({region_count}領域)"
+                    ));
                 }
                 Ok(ServerMessage::BlockDelta(delta)) => {
                     let diff = render_state.world.apply_block_delta(&delta);
@@ -200,17 +241,54 @@ pub fn sync_world_system(
                         }
                     }
                 }
+                Ok(ServerMessage::Chat(chat)) => {
+                    let tag = if chat.stream_id.is_empty() {
+                        "chat"
+                    } else {
+                        &chat.stream_id
+                    };
+                    chat_state.push_line(format!("[{tag}] {}", chat.message));
+                }
                 Ok(ServerMessage::StreamUpdated(updated)) => {
+                    let prev_origin = render_state.world.active_stream.as_ref().map(|s| s.origin);
+                    let prev_stream = render_state
+                        .world
+                        .active_stream
+                        .as_ref()
+                        .map(|s| s.stream_id.clone());
+                    let next_origin = updated.active_stream.as_ref().map(|s| s.origin);
+                    let next_stream = updated.active_stream.as_ref().map(|s| s.stream_id.clone());
                     render_state
                         .world
                         .apply_stream_updated(updated.active_stream);
+                    if let Some(origin) = next_origin
+                        && (prev_origin != Some(origin) || prev_stream != next_stream)
+                    {
+                        chat_state.push_line(format!(
+                            "[ペアリング] 原点を ({}, {}, {}) へ同期しました",
+                            origin[0], origin[1], origin[2]
+                        ));
+                    }
                 }
-                Ok(
-                    ServerMessage::Chat(_)
-                    | ServerMessage::PairResult(_)
-                    | ServerMessage::PlayerPose(_)
-                    | ServerMessage::Unknown(_),
-                ) => {}
+                Ok(ServerMessage::PairResult(res)) => {
+                    if res.approved {
+                        render_state
+                            .world
+                            .apply_stream_updated(res.active_stream.clone());
+                    }
+                    chat_state.push_line(format_pair_result_ja(&res));
+                }
+                Ok(ServerMessage::PlayerPose(pose)) => {
+                    walker.pose_sync.on_remote_pose(pose.pose_seq);
+                    walker.state.apply_remote_pose(
+                        pose.has_pos,
+                        pose.pos,
+                        pose.has_rotation,
+                        pose.yaw,
+                        pose.pitch,
+                    );
+                }
+                Ok(ServerMessage::Unknown(_)) => {}
                 Err(err) => {
                     warn!("Ignoring malformed /ws/sync JSON: {err}");
                 }
@@ -219,11 +297,16 @@ pub fn sync_world_system(
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    if keys.just_pressed(KeyCode::KeyH) {
+    if !walker.is_typing_chat && keys.just_pressed(KeyCode::KeyH) {
         toggle_highlight(&mut highlight, &mut highlight_query);
     }
     #[cfg(target_arch = "wasm32")]
     let _ = &keys;
+
+    let native_submits = std::mem::take(&mut chat_state.pending_native_submits);
+    for msg in native_submits {
+        submit_chat_or_pair(&msg, &config, &mut transport, &mut chat_state);
+    }
 
     for action in drain_hud_actions() {
         match action {
@@ -256,7 +339,68 @@ pub fn sync_world_system(
                     let _ = transport.send_text(&json);
                 }
             }
+            HudAction::SubmitChat { message } => {
+                submit_chat_or_pair(&message, &config, &mut transport, &mut chat_state);
+            }
         }
+    }
+}
+
+fn submit_chat_or_pair(
+    raw: &str,
+    config: &AppConfig,
+    transport: &mut SyncTransport,
+    chat_state: &mut ChatState,
+) {
+    let Some(text) = sanitize_chat_message(raw) else {
+        return;
+    };
+    if transport.status() == TransportStatus::Online {
+        if let Ok(json) = serde_json::to_string(&ClientMessage::Chat {
+            viewer_id: &config.viewer_id,
+            message: &text,
+        }) {
+            let _ = transport.send_text(&json);
+        }
+    } else {
+        chat_state.push_line(format!("[ローカル] {text}"));
+        if text.to_ascii_lowercase().starts_with("/mcremote pair") {
+            chat_state.push_line(
+                "[ペアリング] 同期サーバーに接続すると /mcremote pair を承認できます".to_owned(),
+            );
+        }
+    }
+}
+
+pub fn sync_player_pose_system(
+    time: Res<Time>,
+    config: Res<AppConfig>,
+    mut transport: NonSendMut<SyncTransport>,
+    mut walker: ResMut<PlayerWalker>,
+) {
+    if transport.status() != TransportStatus::Online {
+        return;
+    }
+    let now = time.elapsed_secs_f64();
+    let feet = walker.state.feet;
+    let yaw = walker.state.mc_yaw;
+    let pitch = walker.state.mc_pitch;
+
+    if !walker.pose_sync.should_send(feet, yaw, pitch, now) {
+        return;
+    }
+
+    let msg = ClientMessage::PlayerPose {
+        viewer_id: &config.viewer_id,
+        pose_seq: walker.pose_sync.last_acked_pose_seq,
+        pos: [f64::from(feet.x), f64::from(feet.y), f64::from(feet.z)],
+        yaw: f64::from(yaw),
+        pitch: f64::from(pitch),
+    };
+    if let Ok(json) = serde_json::to_string(&msg)
+        && transport.send_text(&json)
+    {
+        walker.pose_sync.mark_sent(feet, yaw, pitch, now);
     }
 }
 
@@ -295,6 +439,7 @@ pub fn update_hud_system(
     config: Res<AppConfig>,
     transport: NonSend<SyncTransport>,
     render_state: Res<WorldRenderState>,
+    chat_state: Res<ChatState>,
     walker: Res<PlayerWalker>,
     highlight: Res<HighlightState>,
     mut hud_cache: ResMut<HudCache>,
@@ -359,17 +504,33 @@ pub fn update_hud_system(
         highlight_enabled: highlight.enabled,
         pointer_locked: walker.pointer_locked,
         has_last_placed_cell: render_state.world.last_placed_cell.is_some(),
+        chat_lines: chat_state.lines.iter().cloned().collect(),
     };
 
-    if hud_cache.last.as_ref() == Some(&vm) {
+    #[cfg(not(target_arch = "wasm32"))]
+    let native_changed = hud_cache.last_native_typing != walker.is_typing_chat
+        || hud_cache.last_native_input != walker.native_chat_input;
+    #[cfg(target_arch = "wasm32")]
+    let native_changed = false;
+
+    if hud_cache.last.as_ref() == Some(&vm) && !native_changed {
         return;
     }
 
     push_hud_state(&vm);
 
     #[cfg(not(target_arch = "wasm32"))]
-    if let Ok(mut text) = hud_query.single_mut() {
-        text.0 = crate::hud_bridge::format_native_hud_text(&vm, &config.base_ws_url);
+    {
+        if let Ok(mut text) = hud_query.single_mut() {
+            text.0 = crate::hud_bridge::format_native_hud_text(
+                &vm,
+                &config.base_ws_url,
+                walker.is_typing_chat,
+                &walker.native_chat_input,
+            );
+        }
+        hud_cache.last_native_typing = walker.is_typing_chat;
+        hud_cache.last_native_input = walker.native_chat_input.clone();
     }
     let _ = &config;
 
