@@ -1,16 +1,24 @@
-//! Bevy first-person walker, Pointer Lock handling, raycast target, and target outline gizmo.
+//! Bevy first-person walker, Pointer Lock handling, raycast target, chat input lock, and pose sync.
 
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::input::ButtonState;
+#[cfg(not(target_arch = "wasm32"))]
+use bevy::input::keyboard::KeyboardInput;
 use bevy::input::mouse::AccumulatedMouseMotion;
 use bevy::prelude::*;
 #[cfg(not(target_arch = "wasm32"))]
 use bevy::window::CursorGrabMode;
 use bevy::window::{CursorOptions, PrimaryWindow};
 use sync_core::coords::{EYE_HEIGHT, mc_direction_unit, mc_yaw_pitch_to_bevy_yxz};
-use sync_core::walker::{DOUBLE_TAP_THRESHOLD_SECS, MAX_TARGET_DISTANCE, WalkerInput, WalkerState};
+#[cfg(not(target_arch = "wasm32"))]
+use sync_core::protocol::MAX_CHAT_CHARS;
+use sync_core::walker::{
+    DOUBLE_TAP_THRESHOLD_SECS, MAX_TARGET_DISTANCE, PoseSyncTracker, WalkerInput, WalkerState,
+};
 use sync_core::world::RaycastHit;
 
-use crate::hud_bridge::is_web_pointer_locked;
-use crate::scene::WorldRenderState;
+use crate::hud_bridge::{is_web_chat_focused, is_web_pointer_locked};
+use crate::scene::{ChatState, WorldRenderState};
 
 const MOUSE_SENSITIVITY_DEG_PER_PX: f32 = 0.16;
 
@@ -24,6 +32,10 @@ pub struct PlayerWalker {
     pub last_q_down_secs: f64,
     pub target_hit: Option<RaycastHit>,
     pub pointer_locked: bool,
+    pub is_typing_chat: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub native_chat_input: String,
+    pub pose_sync: PoseSyncTracker,
 }
 
 impl Default for PlayerWalker {
@@ -34,6 +46,10 @@ impl Default for PlayerWalker {
             last_q_down_secs: -10.0,
             target_hit: None,
             pointer_locked: false,
+            is_typing_chat: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            native_chat_input: String::new(),
+            pose_sync: PoseSyncTracker::default(),
         }
     }
 }
@@ -54,7 +70,9 @@ pub fn walker_input_and_move_system(
     keys: Res<ButtonInput<KeyCode>>,
     mouse_buttons: Res<ButtonInput<MouseButton>>,
     mouse_motion: Res<AccumulatedMouseMotion>,
+    #[cfg(not(target_arch = "wasm32"))] mut key_events: MessageReader<KeyboardInput>,
     render_state: Res<WorldRenderState>,
+    mut chat_state: ResMut<ChatState>,
     mut walker: ResMut<PlayerWalker>,
     mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
     mut camera_query: Query<&mut Transform, With<MainCamera>>,
@@ -64,15 +82,23 @@ pub fn walker_input_and_move_system(
 
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (&mouse_buttons, &mut cursor_query);
+        let _ = (&mouse_buttons, &mut cursor_query, &mut chat_state);
         walker.pointer_locked = is_web_pointer_locked();
+        walker.is_typing_chat = is_web_chat_focused();
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let _ = is_web_pointer_locked();
+        let _ = (is_web_pointer_locked(), is_web_chat_focused());
+        handle_native_chat_typing(&mut key_events, &mut walker, &mut chat_state);
         if let Ok(mut cursor) = cursor_query.single_mut() {
-            if keys.just_pressed(KeyCode::Escape) && walker.pointer_locked {
+            if walker.is_typing_chat {
+                if walker.pointer_locked {
+                    cursor.grab_mode = CursorGrabMode::None;
+                    cursor.visible = true;
+                    walker.pointer_locked = false;
+                }
+            } else if keys.just_pressed(KeyCode::Escape) && walker.pointer_locked {
                 cursor.grab_mode = CursorGrabMode::None;
                 cursor.visible = true;
                 walker.pointer_locked = false;
@@ -84,82 +110,89 @@ pub fn walker_input_and_move_system(
         }
     }
 
-    if walker.pointer_locked {
-        let delta = mouse_motion.delta;
+    if walker.is_typing_chat {
+        // Keep gravity active while typing chat; suppress movement and look controls.
         walker
             .state
-            .apply_mouse_delta(delta.x, delta.y, MOUSE_SENSITIVITY_DEG_PER_PX);
-    }
-
-    if keys.just_pressed(KeyCode::KeyR) {
-        walker.state.reset_pose();
-    }
-
-    if keys.just_pressed(KeyCode::KeyQ) {
-        if now - walker.last_q_down_secs <= DOUBLE_TAP_THRESHOLD_SECS {
-            walker.hud_target_mode = !walker.hud_target_mode;
-            walker.last_q_down_secs = -10.0;
-        } else {
-            walker.last_q_down_secs = now;
+            .step(&render_state.world, WalkerInput::default(), dt, now);
+    } else {
+        if walker.pointer_locked {
+            let delta = mouse_motion.delta;
+            walker
+                .state
+                .apply_mouse_delta(delta.x, delta.y, MOUSE_SENSITIVITY_DEG_PER_PX);
         }
-    }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        const PLOT_KEYS: [KeyCode; 9] = [
-            KeyCode::Digit0,
-            KeyCode::Digit1,
-            KeyCode::Digit2,
-            KeyCode::Digit3,
-            KeyCode::Digit4,
-            KeyCode::Digit5,
-            KeyCode::Digit6,
-            KeyCode::Digit7,
-            KeyCode::Digit8,
-        ];
-        for (idx, key) in PLOT_KEYS.into_iter().enumerate() {
-            if keys.just_pressed(key) {
-                walker.state.warp_to_plot(idx);
-            }
+        if keys.just_pressed(KeyCode::KeyR) {
+            walker.state.reset_pose();
         }
-        if keys.just_pressed(KeyCode::KeyL) {
-            if let Some(cell) = render_state.world.last_placed_cell {
-                walker.state.warp_near_cell(cell);
+
+        if keys.just_pressed(KeyCode::KeyQ) {
+            if now - walker.last_q_down_secs <= DOUBLE_TAP_THRESHOLD_SECS {
+                walker.hud_target_mode = !walker.hud_target_mode;
+                walker.last_q_down_secs = -10.0;
             } else {
-                walker.state.warp_to_plot(8);
+                walker.last_q_down_secs = now;
             }
         }
-        if keys.just_pressed(KeyCode::KeyV) {
-            walker.state.is_fast_speed = !walker.state.is_fast_speed;
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            const PLOT_KEYS: [KeyCode; 9] = [
+                KeyCode::Digit0,
+                KeyCode::Digit1,
+                KeyCode::Digit2,
+                KeyCode::Digit3,
+                KeyCode::Digit4,
+                KeyCode::Digit5,
+                KeyCode::Digit6,
+                KeyCode::Digit7,
+                KeyCode::Digit8,
+            ];
+            for (idx, key) in PLOT_KEYS.into_iter().enumerate() {
+                if keys.just_pressed(key) {
+                    walker.state.warp_to_plot(idx);
+                }
+            }
+            if keys.just_pressed(KeyCode::KeyL) {
+                if let Some(cell) = render_state.world.last_placed_cell {
+                    walker.state.warp_near_cell(cell);
+                } else {
+                    walker.state.warp_to_plot(8);
+                }
+            }
+            if keys.just_pressed(KeyCode::KeyV) {
+                walker.state.is_fast_speed = !walker.state.is_fast_speed;
+            }
         }
-    }
 
-    let mut forward = 0.0_f32;
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
-        forward += 1.0;
-    }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
-        forward -= 1.0;
-    }
-    let mut right = 0.0_f32;
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
-        right += 1.0;
-    }
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
-        right -= 1.0;
-    }
+        let mut forward = 0.0_f32;
+        if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+            forward += 1.0;
+        }
+        if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+            forward -= 1.0;
+        }
+        let mut right = 0.0_f32;
+        if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+            right += 1.0;
+        }
+        if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+            right -= 1.0;
+        }
 
-    let input = WalkerInput {
-        forward,
-        right,
-        jump_held: keys.pressed(KeyCode::Space),
-        jump_just_pressed: keys.just_pressed(KeyCode::Space),
-        descend_held: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
-        descend_just_pressed: keys.just_pressed(KeyCode::ShiftLeft)
-            || keys.just_pressed(KeyCode::ShiftRight),
-    };
+        let input = WalkerInput {
+            forward,
+            right,
+            jump_held: keys.pressed(KeyCode::Space),
+            jump_just_pressed: keys.just_pressed(KeyCode::Space),
+            descend_held: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+            descend_just_pressed: keys.just_pressed(KeyCode::ShiftLeft)
+                || keys.just_pressed(KeyCode::ShiftRight),
+        };
 
-    walker.state.step(&render_state.world, input, dt, now);
+        walker.state.step(&render_state.world, input, dt, now);
+    }
 
     let eye = walker.state.eye_position();
     let dir = mc_direction_unit(walker.state.mc_yaw, walker.state.mc_pitch);
@@ -169,6 +202,61 @@ pub fn walker_input_and_move_system(
 
     if let Ok(mut cam_transform) = camera_query.single_mut() {
         walker.sync_camera_transform(&mut cam_transform);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn handle_native_chat_typing(
+    key_events: &mut MessageReader<KeyboardInput>,
+    walker: &mut PlayerWalker,
+    chat_state: &mut ChatState,
+) {
+    for ev in key_events.read() {
+        if ev.state != ButtonState::Pressed {
+            continue;
+        }
+
+        if !walker.is_typing_chat {
+            if ev.key_code == KeyCode::KeyT {
+                walker.is_typing_chat = true;
+                continue;
+            }
+            if ev.key_code == KeyCode::Slash {
+                walker.is_typing_chat = true;
+                if walker.native_chat_input.is_empty() {
+                    walker.native_chat_input.push('/');
+                }
+                continue;
+            }
+            continue;
+        }
+
+        match ev.key_code {
+            KeyCode::Escape => {
+                walker.is_typing_chat = false;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                let submitted = std::mem::take(&mut walker.native_chat_input);
+                if !submitted.trim().is_empty() {
+                    chat_state.pending_native_submits.push(submitted);
+                }
+                walker.is_typing_chat = false;
+            }
+            KeyCode::Backspace => {
+                walker.native_chat_input.pop();
+            }
+            _ => {
+                if let Some(text) = &ev.text {
+                    for ch in text.chars() {
+                        if !ch.is_control()
+                            && walker.native_chat_input.chars().count() < MAX_CHAT_CHARS
+                        {
+                            walker.native_chat_input.push(ch);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

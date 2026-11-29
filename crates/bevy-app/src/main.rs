@@ -10,7 +10,10 @@ mod walker;
 
 use bevy::prelude::*;
 use config::AppConfig;
-use scene::{setup_scene, sync_world_system, update_highlight_system, update_hud_system};
+use scene::{
+    setup_scene, sync_player_pose_system, sync_world_system, update_highlight_system,
+    update_hud_system,
+};
 use transport::SyncTransport;
 use walker::{PlayerWalker, draw_target_outline_system, walker_input_and_move_system};
 
@@ -54,6 +57,7 @@ fn main() {
             (
                 sync_world_system,
                 walker_input_and_move_system,
+                sync_player_pose_system,
                 draw_target_outline_system,
                 update_highlight_system,
                 update_hud_system,

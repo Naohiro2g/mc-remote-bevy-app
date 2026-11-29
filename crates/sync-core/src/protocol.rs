@@ -132,7 +132,7 @@ pub enum ServerMessage {
     Unknown(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum ClientMessage<'a> {
     #[serde(rename_all = "camelCase")]
@@ -147,6 +147,75 @@ pub enum ClientMessage<'a> {
         viewer_id: &'a str,
         message: &'a str,
     },
+    #[serde(rename_all = "camelCase")]
+    PlayerPose {
+        viewer_id: &'a str,
+        pose_seq: i64,
+        pos: [f64; 3],
+        yaw: f64,
+        pitch: f64,
+    },
+}
+
+pub const MAX_CHAT_CHARS: usize = 160;
+
+/// Strips line breaks, trims outer whitespace, and caps length at [`MAX_CHAT_CHARS`] Unicode scalars.
+pub fn sanitize_chat_message(raw: &str) -> Option<String> {
+    let cleaned: String = raw.chars().filter(|&c| c != '\r' && c != '\n').collect();
+    let trimmed = cleaned.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(MAX_CHAT_CHARS).collect())
+}
+
+/// Applies clipboard paste text onto an existing chat draft, completing `/mcremote pair ` when appropriate.
+pub fn apply_paste_to_chat(current: &str, pasted: &str) -> Option<String> {
+    let cleaned = sanitize_chat_message(pasted)?;
+    let combined = if current.eq_ignore_ascii_case("/mcremote pair ") && !cleaned.starts_with('/') {
+        format!("{current}{cleaned}")
+    } else {
+        cleaned
+    };
+    Some(combined.chars().take(MAX_CHAT_CHARS).collect())
+}
+
+pub fn format_pair_result_ja(res: &PairResultPayload) -> String {
+    if res.approved {
+        return format!("[ペアリング] 承認しました ({})", res.pair_code);
+    }
+    let detail = match res.reason.as_str() {
+        "pair_expired" => "コードの有効期限が切れています",
+        "rate_limited" => "試行回数の上限に達しました（しばらく待ってください）",
+        "invalid_pair_code_format" => "コード形式が正しくありません (NNN-NNN)",
+        "pair_not_found" => "一致するペアリングコードが見つかりません",
+        other if !other.is_empty() => other,
+        _ => "承認できませんでした",
+    };
+    if res.remaining_attempts > 0 {
+        format!("[ペアリング] {detail} (残り{}回)", res.remaining_attempts)
+    } else {
+        format!("[ペアリング] {detail}")
+    }
+}
+
+pub fn format_pair_result_en(res: &PairResultPayload) -> String {
+    if res.approved {
+        return format!("[Pairing] Approved ({})", res.pair_code);
+    }
+    let detail = if res.reason.is_empty() {
+        "rejected"
+    } else {
+        res.reason.as_str()
+    };
+    if res.remaining_attempts > 0 {
+        format!(
+            "[Pairing] Failed: {detail} ({} attempts left)",
+            res.remaining_attempts
+        )
+    } else {
+        format!("[Pairing] Failed: {detail}")
+    }
 }
 
 /// Parses a single `/ws/sync` server JSON text frame without failing on unknown message `type`s.
@@ -309,6 +378,60 @@ mod tests {
         assert_eq!(
             raw,
             r#"{"type":"resync","viewerId":"v_0123456789abcdef0123456789abcdef"}"#
+        );
+    }
+
+    #[test]
+    fn serializes_player_pose_and_sanitizes_chat_and_pair_messages() {
+        let pose = ClientMessage::PlayerPose {
+            viewer_id: "v_abc",
+            pose_seq: 7,
+            pos: [100.5, 63.0, 114.5],
+            yaw: -180.0,
+            pitch: 8.0,
+        };
+        let raw = serde_json::to_string(&pose).expect("serialize playerPose");
+        assert_eq!(
+            raw,
+            r#"{"type":"playerPose","viewerId":"v_abc","poseSeq":7,"pos":[100.5,63.0,114.5],"yaw":-180.0,"pitch":8.0}"#
+        );
+
+        let long_ja = "あ".repeat(170);
+        let sanitized = sanitize_chat_message(&format!("  {long_ja}\r\n")).unwrap();
+        assert_eq!(sanitized.chars().count(), MAX_CHAT_CHARS);
+        assert_eq!(sanitize_chat_message("  \r\n "), None);
+
+        assert_eq!(
+            apply_paste_to_chat("/mcremote pair ", "123-456\n"),
+            Some("/mcremote pair 123-456".to_owned())
+        );
+        assert_eq!(
+            apply_paste_to_chat("/mcremote pair ", "/mcremote pair 654-321"),
+            Some("/mcremote pair 654-321".to_owned())
+        );
+
+        let ok_res = PairResultPayload {
+            approved: true,
+            pair_code: "123-456".into(),
+            reason: String::new(),
+            remaining_attempts: 5,
+            active_stream: None,
+        };
+        assert_eq!(
+            format_pair_result_ja(&ok_res),
+            "[ペアリング] 承認しました (123-456)"
+        );
+
+        let fail_res = PairResultPayload {
+            approved: false,
+            pair_code: "000-000".into(),
+            reason: "pair_expired".into(),
+            remaining_attempts: 3,
+            active_stream: None,
+        };
+        assert_eq!(
+            format_pair_result_ja(&fail_res),
+            "[ペアリング] コードの有効期限が切れています (残り3回)"
         );
     }
 }
