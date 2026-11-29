@@ -1,15 +1,18 @@
 //! Bevy Web App (`mc-remote-bevy-app`) entry point for WebGL2 and local Native development.
 
 mod config;
+mod hud_bridge;
 mod mesh;
 mod palette;
 mod scene;
 mod transport;
+mod walker;
 
 use bevy::prelude::*;
 use config::AppConfig;
-use scene::{setup_scene, sync_world_system};
+use scene::{setup_scene, sync_world_system, update_highlight_system, update_hud_system};
 use transport::SyncTransport;
+use walker::{PlayerWalker, draw_target_outline_system, walker_input_and_move_system};
 
 fn main() {
     let app_config = AppConfig::load();
@@ -39,12 +42,23 @@ fn main() {
             ..default()
         })
         .insert_resource(app_config)
+        .init_resource::<PlayerWalker>()
         .insert_non_send(transport)
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window,
             ..default()
         }))
         .add_systems(Startup, setup_scene)
-        .add_systems(Update, sync_world_system)
+        .add_systems(
+            Update,
+            (
+                sync_world_system,
+                walker_input_and_move_system,
+                draw_target_outline_system,
+                update_highlight_system,
+                update_hud_system,
+            )
+                .chain(),
+        )
         .run();
 }

@@ -12,7 +12,6 @@ use sync_core::url::{WEB_VIEWER_ID_STORAGE_KEY, resolve_web_base_ws_url};
 pub struct AppConfig {
     pub base_ws_url: String,
     pub full_ws_url: String,
-    #[allow(dead_code)]
     pub viewer_id: String,
 }
 

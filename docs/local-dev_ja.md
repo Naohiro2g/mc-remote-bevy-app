@@ -1,4 +1,4 @@
-# ローカル開発・比較手順（Slice 0〜1）
+# ローカル開発・比較手順（Slice 0〜2, 5）
 
 この文書は、`mc-remote-bevy-app` を手元でビルド・起動し、`.NET箱庭` のサーバーおよび `Unity Webアプリ` と横並びで確認するための手順です。
 
@@ -35,6 +35,15 @@ MC_REMOTE_APP_WS_URL=ws://127.0.0.1:5080/ws/sync cargo run -p bevy-app
 cargo run -p bevy-app -- --ws ws://127.0.0.1:5080/ws/sync
 ```
 
+### 操作方法（Slice 2 + 5）
+
+- **視線**: 3D 画面クリックで Pointer Lock 開始、`Esc` で解除
+- **移動**: `W` / `A` / `S` / `D` または矢印キー、`Space` でジャンプ、`R` で初期位置へ戻る
+- **飛行**: `Space×2` で飛行開始（`Space` 上昇、`Shift` 下降）、`Shift×2` で歩行へ戻る
+- **座標 HUD 切替**: `Q×2` で `[脚]` と `[照準]`（16m 以内ブロックのセル＋ダーク枠線）を切替
+- **Web HUD ボタン**: 速度切替（×1 / ×2）、`再同期`、`全画面`、`初期位置`、区画 `0〜8` ワープ、`直前のブロックへ`、`発光:ON/OFF`、`たたむ/ひらく`
+- **Native 開発窓ショートカット**: 数字 `0〜8`（区画ワープ）、`L`（直前のブロックへ）、`V`（速度切替）、`H`（配置ハイライト切替）
+
 ## 3. Bevy Webアプリ（WebGL2）をビルドして開く
 
 ```bash
@@ -50,7 +59,7 @@ http://127.0.0.1:8081/?ws=ws%3A%2F%2F127.0.0.1%3A5080%2Fws%2Fsync
 
 ※ `viewerId` は `localStorage` の `mc_remote_bevy_viewer_id_v1` に保存されるため、`Unity Webアプリ`（`mc_remote_unity_viewer_id_v1`）と同一ブラウザ上で競合しません。
 
-## 4. `Unity Webアプリ` と意図的に分けた箇所と理由（Slice 0〜1）
+## 4. `Unity Webアプリ` と意図的に分けた箇所と理由（Slice 0〜2, 5）
 
 1. **座標系の符号反転を行わない（`crates/sync-core/src/coords.rs`）**:
    - Unity は左手系 Y-up のため `DemoCoordinates` で Z 軸を反転しているが、Bevy は Minecraft と同じ右手系 Y-up（`+X` 東・`+Y` 上・`-Z` 北）のため、座標を符号反転なしでそのまま使用する。
@@ -58,3 +67,7 @@ http://127.0.0.1:8081/?ws=ws%3A%2F%2F127.0.0.1%3A5080%2Fws%2Fsync
    - `Unity Webアプリ` は実行時に `PrimitiveType.Cube` の複製メッシュへ UV を書き換えているが、Bevy 版では整数サイズ `(sx, sy, sz)` をキーにカスタム UV メッシュを `BoxMeshCache` で共有し、自作プロシージャル画像（OFL/MIT 潔白、Mojang 素材不使用）の `Repeat` サンプラーで 1 ブロック単位の縁取りを再現する。
 3. **非同期ランタイムの非導入（`crates/bevy-app/src/transport.rs`）**:
    - Native では `tokio` を使わず専用 `std::thread` + `tungstenite` + `mpsc`、Web では `web_sys::WebSocket` のみを薄い共通インターフェース裏に閉じ込めることで、Wasm 依存の衝突とバイナリ肥大化を抑えている。
+4. **Web HUD に薄い HTML/DOM オーバーレイを採用（`web/index.html` / `crates/bevy-app/src/hud_bridge.rs`）**:
+   - 日本語フォント（Noto Sans CJK JP）を Wasm 側へ同梱する前の Slice 5 先行実装段階でもブラウザ標準フォントでくっきり日本語表示・700px 狭幅レスポンシブ配置を実現でき、後の Slice 3 の IME 対応 `<input>` とも統一できるため、Web HUD は DOM 層へ分離した（Native 開発窓は ASCII の Bevy UI を使用）。
+5. **FOV と軸ガイドの維持（`crates/bevy-app/src/scene.rs`）**:
+   - カメラ画角は Bevy のデフォルト `PerspectiveProjection`（縦 45°）をそのまま使用し、軸ガイドも Slice 1 の構成を維持している。

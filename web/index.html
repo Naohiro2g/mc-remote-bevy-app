@@ -8,21 +8,190 @@
   </head>
   <body>
     <main id="app-root">
-      <div id="loading-overlay">Loading mc-remote-bevy-app (WebGL2)...</div>
-      <canvas id="bevy-canvas"></canvas>
+      <div id="loading-overlay">読み込み中... mc-remote-bevy-app (WebGL2)</div>
+      <canvas id="bevy-canvas" tabindex="0"></canvas>
+
+      <div id="hud-overlay">
+        <div id="crosshair" aria-hidden="true">+</div>
+
+        <section id="hud-top" class="hud-panel">
+          <div class="hud-row">
+            <div class="hud-coords">
+              <span id="hud-mode-tag" class="mode-feet">[脚]</span>
+              <span id="hud-abs" class="coord-abs">100 63 114</span>
+              <span class="coord-sep">/</span>
+              <span id="hud-rel" class="coord-rel">[ - - - ]</span>
+              <span class="coord-sep">/</span>
+              <span id="hud-dir-wrap" class="coord-dir">
+                <span class="dir-hash">#</span><span id="hud-dir">北</span><span class="dir-hash">#</span>
+              </span>
+            </div>
+            <div class="hud-actions">
+              <button id="btn-target" type="button">脚 (Q×2)</button>
+              <button id="btn-speed" type="button">速度×1</button>
+              <button id="btn-collapse" type="button">たたむ</button>
+            </div>
+          </div>
+
+          <div id="hud-detail" class="hud-row hud-detail-row">
+            <div id="hud-status-line" class="hud-meta">同期サーバーへ接続中... | 0個 | 歩行</div>
+            <div class="hud-actions">
+              <button id="btn-resync" type="button" disabled>再同期</button>
+              <button id="btn-fullscreen" type="button">全画面</button>
+              <button id="btn-reset" type="button">初期位置</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="hud-right" class="hud-panel">
+          <div class="plot-grid" aria-label="区画ワープ">
+            <button type="button" data-plot="0">区画0</button>
+            <button type="button" data-plot="1">区画1</button>
+            <button type="button" data-plot="2">区画2</button>
+            <button type="button" data-plot="3">区画3</button>
+            <button type="button" data-plot="4">区画4</button>
+            <button type="button" data-plot="5">区画5</button>
+            <button type="button" data-plot="6">区画6</button>
+            <button type="button" data-plot="7">区画7</button>
+            <button type="button" data-plot="8">区画8</button>
+          </div>
+          <div class="hud-row utility-row">
+            <button id="btn-last-block" type="button" class="grow-btn">直前のブロックへ</button>
+            <button id="btn-highlight" type="button">発光:ON</button>
+          </div>
+          <div class="key-hints">
+            <div>視線: 画面クリックで開始 (Escで解除)</div>
+            <div>移動: WASD/矢印 / ジャンプ: Space / 初期位置: R</div>
+            <div>飛行: Space×2 (上昇:Space 下降:Shift) 解除: Shift×2</div>
+            <div>座標切替(脚⇔照準): Q×2</div>
+          </div>
+        </section>
+      </div>
     </main>
+
     <script type="module">
       import init from "./dist/bevy-app.js";
 
-      const loading = document.getElementById("loading-overlay");
+      const actionQueue = [];
+      let hudCollapsed = false;
+
+      const elLoading = document.getElementById("loading-overlay");
+      const elCanvas = document.getElementById("bevy-canvas");
+      const elCrosshair = document.getElementById("crosshair");
+      const elHudTop = document.getElementById("hud-top");
+      const elHudDetail = document.getElementById("hud-detail");
+      const elHudRight = document.getElementById("hud-right");
+
+      const elModeTag = document.getElementById("hud-mode-tag");
+      const elAbs = document.getElementById("hud-abs");
+      const elRel = document.getElementById("hud-rel");
+      const elDir = document.getElementById("hud-dir");
+      const elDirWrap = document.getElementById("hud-dir-wrap");
+      const elStatusLine = document.getElementById("hud-status-line");
+
+      const btnTarget = document.getElementById("btn-target");
+      const btnSpeed = document.getElementById("btn-speed");
+      const btnCollapse = document.getElementById("btn-collapse");
+      const btnResync = document.getElementById("btn-resync");
+      const btnFullscreen = document.getElementById("btn-fullscreen");
+      const btnReset = document.getElementById("btn-reset");
+      const btnLastBlock = document.getElementById("btn-last-block");
+      const btnHighlight = document.getElementById("btn-highlight");
+
+      function pushAction(action, btn) {
+        actionQueue.push(action);
+        if (btn) btn.blur();
+      }
+
+      for (const panel of [elHudTop, elHudRight]) {
+        panel.addEventListener("pointerdown", (e) => e.stopPropagation());
+        panel.addEventListener("mousedown", (e) => e.stopPropagation());
+        panel.addEventListener("click", (e) => e.stopPropagation());
+      }
+
+      elCanvas.addEventListener("click", () => {
+        if (document.pointerLockElement !== elCanvas && elCanvas.requestPointerLock) {
+          try {
+            elCanvas.requestPointerLock();
+          } catch (_) {}
+        }
+      });
+
+      document.addEventListener("pointerlockchange", () => {
+        const locked = document.pointerLockElement === elCanvas;
+        elCrosshair.classList.toggle("locked", locked);
+      });
+
+      btnTarget.addEventListener("click", () => pushAction({ type: "toggleTargetMode" }, btnTarget));
+      btnSpeed.addEventListener("click", () => pushAction({ type: "toggleSpeed" }, btnSpeed));
+      btnResync.addEventListener("click", () => pushAction({ type: "resync" }, btnResync));
+      btnReset.addEventListener("click", () => pushAction({ type: "resetPose" }, btnReset));
+      btnLastBlock.addEventListener("click", () => pushAction({ type: "warpLastBlock" }, btnLastBlock));
+      btnHighlight.addEventListener("click", () => pushAction({ type: "toggleHighlight" }, btnHighlight));
+
+      btnCollapse.addEventListener("click", () => {
+        hudCollapsed = !hudCollapsed;
+        elHudDetail.hidden = hudCollapsed;
+        elHudRight.hidden = hudCollapsed;
+        btnCollapse.textContent = hudCollapsed ? "ひらく" : "たたむ";
+        btnCollapse.blur();
+      });
+
+      btnFullscreen.addEventListener("click", async () => {
+        btnFullscreen.blur();
+        try {
+          if (document.fullscreenElement) {
+            await document.exitFullscreen();
+          } else {
+            await document.documentElement.requestFullscreen();
+          }
+        } catch (_) {}
+      });
+
+      for (const btn of elHudRight.querySelectorAll("button[data-plot]")) {
+        btn.addEventListener("click", () => {
+          const index = Number(btn.getAttribute("data-plot"));
+          pushAction({ type: "warpPlot", index }, btn);
+        });
+      }
+
+      window.__mcRemoteDrainActions = () => {
+        if (actionQueue.length === 0) return "[]";
+        return JSON.stringify(actionQueue.splice(0, actionQueue.length));
+      };
+
+      window.__mcRemoteHudUpdate = (rawJson) => {
+        const vm = JSON.parse(rawJson);
+        elModeTag.textContent = vm.targetMode ? "[照準]" : "[脚]";
+        elModeTag.className = vm.targetMode ? "mode-target" : "mode-feet";
+        elAbs.textContent = vm.absText;
+        elAbs.className = vm.targetMode ? "coord-abs target-active" : "coord-abs";
+        elRel.textContent = vm.relText;
+        elDir.textContent = vm.dirLabelJa;
+
+        const hue = Math.round(vm.azimuthDeg);
+        elDir.style.color = `hsl(${hue}, 65%, 74%)`;
+        for (const h of elDirWrap.querySelectorAll(".dir-hash")) {
+          h.style.color = `hsl(${hue}, 85%, 68%)`;
+        }
+
+        btnTarget.textContent = vm.targetMode ? "照準 (Q×2)" : "脚 (Q×2)";
+        btnSpeed.textContent = vm.isFastSpeed ? "速度×2" : "速度×1";
+        btnResync.disabled = !vm.connected;
+        btnHighlight.textContent = vm.highlightEnabled ? "発光:ON" : "発光:OFF";
+
+        const streamPart = vm.streamId ? `接続中 (${vm.streamId})` : "未ペアリング";
+        const movePart = vm.isFlying ? "飛行" : "歩行";
+        elStatusLine.textContent = `${vm.statusJa} | ${streamPart} | ${vm.blocksCount}個 | ${movePart}`;
+        elCrosshair.classList.toggle("locked", Boolean(vm.pointerLocked));
+      };
+
       try {
         await init();
-        if (loading) {
-          loading.remove();
-        }
+        if (elLoading) elLoading.remove();
       } catch (err) {
-        if (loading) {
-          loading.textContent = `Failed to load Bevy Web App: ${err}`;
+        if (elLoading) {
+          elLoading.textContent = `Bevy Webアプリの読み込みに失敗しました: ${err}`;
         }
         console.error(err);
       }

@@ -21,6 +21,7 @@ pub struct BlockPalette {
     pub tnt: Handle<StandardMaterial>,
     pub unstable_tnt: Handle<StandardMaterial>,
     pub unknown: Handle<StandardMaterial>,
+    pub highlight: Handle<StandardMaterial>,
     pub guide_solid: Handle<StandardMaterial>,
     pub guide_dotted: Handle<StandardMaterial>,
 }
@@ -113,6 +114,14 @@ impl BlockPalette {
             0.05,
             0.78,
         );
+        let highlight = materials.add(StandardMaterial {
+            base_color: Color::srgba(1.0, 0.28, 0.72, 0.44),
+            emissive: LinearRgba::rgb(0.65, 0.14, 0.44),
+            alpha_mode: AlphaMode::Blend,
+            metallic: 0.0,
+            perceptual_roughness: 0.6,
+            ..default()
+        });
 
         let guide_color = Color::srgb(0.85, 0.90, 0.75);
         let guide_solid = materials.add(StandardMaterial {
@@ -142,6 +151,7 @@ impl BlockPalette {
             tnt,
             unstable_tnt,
             unknown,
+            highlight,
             guide_solid,
             guide_dotted,
         }
