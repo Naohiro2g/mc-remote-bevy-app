@@ -43,6 +43,23 @@
           </div>
         </section>
 
+        <section id="hud-chat" class="hud-panel">
+          <div class="chat-title">チャット / ペアリング (/mcremote pair NNN-NNN)</div>
+          <div id="chat-log" class="chat-log" aria-live="polite"></div>
+          <div class="chat-input-row">
+            <button id="btn-pair-assist" type="button">入力補助</button>
+            <input
+              id="chat-input"
+              type="text"
+              maxlength="160"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="メッセージ または /mcremote pair NNN-NNN"
+            />
+            <button id="btn-chat-send" type="button">送信</button>
+          </div>
+        </section>
+
         <section id="hud-right" class="hud-panel">
           <div class="plot-grid" aria-label="区画ワープ">
             <button type="button" data-plot="0">区画0</button>
@@ -63,7 +80,7 @@
             <div>視線: 画面クリックで開始 (Escで解除)</div>
             <div>移動: WASD/矢印 / ジャンプ: Space / 初期位置: R</div>
             <div>飛行: Space×2 (上昇:Space 下降:Shift) 解除: Shift×2</div>
-            <div>座標切替(脚⇔照準): Q×2</div>
+            <div>会話: T または / | 座標切替(脚⇔照準): Q×2</div>
           </div>
         </section>
       </div>
@@ -74,12 +91,15 @@
 
       const actionQueue = [];
       let hudCollapsed = false;
+      let isComposing = false;
+      let lastChatKey = "";
 
       const elLoading = document.getElementById("loading-overlay");
       const elCanvas = document.getElementById("bevy-canvas");
       const elCrosshair = document.getElementById("crosshair");
       const elHudTop = document.getElementById("hud-top");
       const elHudDetail = document.getElementById("hud-detail");
+      const elHudChat = document.getElementById("hud-chat");
       const elHudRight = document.getElementById("hud-right");
 
       const elModeTag = document.getElementById("hud-mode-tag");
@@ -88,6 +108,8 @@
       const elDir = document.getElementById("hud-dir");
       const elDirWrap = document.getElementById("hud-dir-wrap");
       const elStatusLine = document.getElementById("hud-status-line");
+      const elChatLog = document.getElementById("chat-log");
+      const elChatInput = document.getElementById("chat-input");
 
       const btnTarget = document.getElementById("btn-target");
       const btnSpeed = document.getElementById("btn-speed");
@@ -95,6 +117,8 @@
       const btnResync = document.getElementById("btn-resync");
       const btnFullscreen = document.getElementById("btn-fullscreen");
       const btnReset = document.getElementById("btn-reset");
+      const btnPairAssist = document.getElementById("btn-pair-assist");
+      const btnChatSend = document.getElementById("btn-chat-send");
       const btnLastBlock = document.getElementById("btn-last-block");
       const btnHighlight = document.getElementById("btn-highlight");
 
@@ -103,13 +127,115 @@
         if (btn) btn.blur();
       }
 
-      for (const panel of [elHudTop, elHudRight]) {
+      function exitPointerLockSafe() {
+        if (document.pointerLockElement && document.exitPointerLock) {
+          try {
+            document.exitPointerLock();
+          } catch (_) {}
+        }
+      }
+
+      function focusChat(prefillIfEmpty) {
+        exitPointerLockSafe();
+        if (prefillIfEmpty && !elChatInput.value) {
+          elChatInput.value = prefillIfEmpty;
+        }
+        elChatInput.focus();
+        const len = elChatInput.value.length;
+        try {
+          elChatInput.setSelectionRange(len, len);
+        } catch (_) {}
+      }
+
+      function submitChat() {
+        const message = (elChatInput.value || "").trim();
+        elChatInput.value = "";
+        if (message) {
+          actionQueue.push({ type: "submitChat", message });
+        }
+        elChatInput.blur();
+        elCanvas.focus();
+      }
+
+      for (const panel of [elHudTop, elHudChat, elHudRight]) {
         panel.addEventListener("pointerdown", (e) => e.stopPropagation());
         panel.addEventListener("mousedown", (e) => e.stopPropagation());
         panel.addEventListener("click", (e) => e.stopPropagation());
       }
 
+      elChatInput.addEventListener("compositionstart", () => {
+        isComposing = true;
+      });
+      elChatInput.addEventListener("compositionend", () => {
+        isComposing = false;
+      });
+      for (const evName of ["keydown", "keyup", "keypress"]) {
+        elChatInput.addEventListener(evName, (e) => {
+          e.stopPropagation();
+          if (evName !== "keydown") return;
+          if (e.key === "Enter") {
+            if (isComposing || e.isComposing || e.keyCode === 229) return;
+            e.preventDefault();
+            submitChat();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            elChatInput.blur();
+            elCanvas.focus();
+          }
+        });
+      }
+
+      window.addEventListener(
+        "keydown",
+        (e) => {
+          if (document.activeElement === elChatInput) return;
+          if (e.ctrlKey || e.metaKey || e.altKey) return;
+          if (e.key === "t" || e.key === "T") {
+            e.preventDefault();
+            e.stopPropagation();
+            focusChat("");
+          } else if (e.key === "/") {
+            e.preventDefault();
+            e.stopPropagation();
+            focusChat("/");
+          } else if (
+            e.key === "Enter" &&
+            (!document.activeElement || document.activeElement.tagName !== "BUTTON")
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            focusChat("");
+          }
+        },
+        true
+      );
+
+      window.addEventListener("paste", (e) => {
+        if (document.activeElement === elChatInput) return;
+        const raw = e.clipboardData ? e.clipboardData.getData("text") : "";
+        const cleaned = (raw || "").replace(/[\r\n]/g, "").trim();
+        if (!cleaned) return;
+        e.preventDefault();
+        const cur = elChatInput.value || "";
+        const combined =
+          cur.toLowerCase() === "/mcremote pair " && !cleaned.startsWith("/")
+            ? cur + cleaned
+            : cleaned;
+        elChatInput.value = combined.slice(0, 160);
+        focusChat("");
+      });
+
+      elCanvas.addEventListener("mousedown", () => {
+        if (document.activeElement === elChatInput) {
+          elChatInput.blur();
+        }
+      });
+
       elCanvas.addEventListener("click", () => {
+        if (document.activeElement === elChatInput) {
+          elChatInput.blur();
+        }
+        elCanvas.focus();
         if (document.pointerLockElement !== elCanvas && elCanvas.requestPointerLock) {
           try {
             elCanvas.requestPointerLock();
@@ -122,6 +248,16 @@
         elCrosshair.classList.toggle("locked", locked);
       });
 
+      btnPairAssist.addEventListener("click", () => {
+        btnPairAssist.blur();
+        elChatInput.value = "/mcremote pair ";
+        focusChat("");
+      });
+      btnChatSend.addEventListener("click", () => {
+        btnChatSend.blur();
+        submitChat();
+      });
+
       btnTarget.addEventListener("click", () => pushAction({ type: "toggleTargetMode" }, btnTarget));
       btnSpeed.addEventListener("click", () => pushAction({ type: "toggleSpeed" }, btnSpeed));
       btnResync.addEventListener("click", () => pushAction({ type: "resync" }, btnResync));
@@ -132,6 +268,7 @@
       btnCollapse.addEventListener("click", () => {
         hudCollapsed = !hudCollapsed;
         elHudDetail.hidden = hudCollapsed;
+        elHudChat.hidden = hudCollapsed;
         elHudRight.hidden = hudCollapsed;
         btnCollapse.textContent = hudCollapsed ? "ひらく" : "たたむ";
         btnCollapse.blur();
@@ -184,6 +321,21 @@
         const movePart = vm.isFlying ? "飛行" : "歩行";
         elStatusLine.textContent = `${vm.statusJa} | ${streamPart} | ${vm.blocksCount}個 | ${movePart}`;
         elCrosshair.classList.toggle("locked", Boolean(vm.pointerLocked));
+
+        const lines = Array.isArray(vm.chatLines) ? vm.chatLines : [];
+        const chatKey = `${lines.length}:${lines[lines.length - 1] ?? ""}`;
+        if (chatKey !== lastChatKey) {
+          lastChatKey = chatKey;
+          elChatLog.replaceChildren(
+            ...lines.map((line) => {
+              const row = document.createElement("div");
+              row.className = "chat-line";
+              row.textContent = line;
+              return row;
+            })
+          );
+          elChatLog.scrollTop = elChatLog.scrollHeight;
+        }
       };
 
       try {

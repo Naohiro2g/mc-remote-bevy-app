@@ -86,6 +86,29 @@ impl WalkerState {
         self.is_flying = false;
     }
 
+    pub fn apply_remote_pose(
+        &mut self,
+        has_pos: bool,
+        pos: Option<[f64; 3]>,
+        has_rotation: bool,
+        yaw: Option<f64>,
+        pitch: Option<f64>,
+    ) {
+        if has_pos && let Some(p) = pos {
+            self.feet = Vec3f::new(p[0] as f32, p[1] as f32, p[2] as f32);
+            self.vertical_speed = 0.0;
+            self.is_grounded = false;
+        }
+        if has_rotation {
+            if let Some(y) = yaw {
+                self.mc_yaw = normalize_mc_yaw(y as f32);
+            }
+            if let Some(p) = pitch {
+                self.mc_pitch = (p as f32).clamp(-90.0, 90.0);
+            }
+        }
+    }
+
     pub fn warp_to_plot(&mut self, plot_index: usize) {
         let Some(origin) = plot_origin(plot_index) else {
             return;
@@ -218,6 +241,70 @@ impl WalkerState {
     }
 }
 
+pub const POSE_SEND_INTERVAL_SECS: f64 = 0.05;
+
+/// Tracks `poseSeq` acknowledgements and 20 Hz throttled `playerPose` reporting.
+#[derive(Clone, Debug, Default)]
+pub struct PoseSyncTracker {
+    pub last_acked_pose_seq: i64,
+    has_sent_since_connect: bool,
+    last_sent_pos: Option<Vec3f>,
+    last_sent_yaw: f32,
+    last_sent_pitch: f32,
+    next_send_at_secs: f64,
+    force_send_immediate: bool,
+}
+
+impl PoseSyncTracker {
+    pub fn on_connected(&mut self) {
+        self.last_acked_pose_seq = 0;
+        self.has_sent_since_connect = false;
+        self.last_sent_pos = None;
+        self.next_send_at_secs = 0.0;
+        self.force_send_immediate = false;
+    }
+
+    pub fn on_remote_pose(&mut self, pose_seq: i64) {
+        self.last_acked_pose_seq = pose_seq;
+        self.force_send_immediate = true;
+    }
+
+    pub fn should_send(&self, pos: Vec3f, mc_yaw: f32, mc_pitch: f32, now_secs: f64) -> bool {
+        if self.force_send_immediate {
+            return true;
+        }
+        if now_secs < self.next_send_at_secs {
+            return false;
+        }
+        if !self.has_sent_since_connect {
+            return true;
+        }
+        let Some(prev) = self.last_sent_pos else {
+            return true;
+        };
+        let dx = pos.x - prev.x;
+        let dy = pos.y - prev.y;
+        let dz = pos.z - prev.z;
+        let dist_sq = dx * dx + dy * dy + dz * dz;
+        dist_sq > 1e-6
+            || angle_delta_deg(mc_yaw, self.last_sent_yaw).abs() > 0.01
+            || (mc_pitch - self.last_sent_pitch).abs() > 0.01
+    }
+
+    pub fn mark_sent(&mut self, pos: Vec3f, mc_yaw: f32, mc_pitch: f32, now_secs: f64) {
+        self.has_sent_since_connect = true;
+        self.last_sent_pos = Some(pos);
+        self.last_sent_yaw = mc_yaw;
+        self.last_sent_pitch = mc_pitch;
+        self.force_send_immediate = false;
+        self.next_send_at_secs = now_secs + POSE_SEND_INTERVAL_SECS;
+    }
+}
+
+fn angle_delta_deg(a: f32, b: f32) -> f32 {
+    normalize_mc_yaw(a - b)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,5 +412,39 @@ mod tests {
         walker.step(&world, WalkerInput::default(), 0.016, 5.0);
         assert_eq!(walker.feet, DEFAULT_SPAWN_FEET);
         assert!(!walker.is_flying);
+    }
+
+    #[test]
+    fn remote_pose_and_throttle_tracker_prevent_rewind() {
+        let mut walker = WalkerState::new();
+        let mut tracker = PoseSyncTracker::default();
+        tracker.on_connected();
+
+        assert!(tracker.should_send(walker.feet, walker.mc_yaw, walker.mc_pitch, 0.0));
+        tracker.mark_sent(walker.feet, walker.mc_yaw, walker.mc_pitch, 0.0);
+
+        // Unchanged pose within/after interval is skipped
+        assert!(!tracker.should_send(walker.feet, walker.mc_yaw, walker.mc_pitch, 0.02));
+        assert!(!tracker.should_send(walker.feet, walker.mc_yaw, walker.mc_pitch, 0.10));
+
+        // Moved after interval sends
+        let moved = Vec3f::new(101.0, 63.04, 114.5);
+        assert!(!tracker.should_send(moved, walker.mc_yaw, walker.mc_pitch, 0.02));
+        assert!(tracker.should_send(moved, walker.mc_yaw, walker.mc_pitch, 0.06));
+        tracker.mark_sent(moved, walker.mc_yaw, walker.mc_pitch, 0.06);
+
+        // Remote teleport updates poseSeq and forces immediate ack report
+        walker.apply_remote_pose(
+            true,
+            Some([110.5, 72.0, 95.5]),
+            true,
+            Some(-90.0),
+            Some(0.0),
+        );
+        tracker.on_remote_pose(42);
+        assert_eq!(walker.feet, Vec3f::new(110.5, 72.0, 95.5));
+        assert!((walker.mc_yaw - (-90.0)).abs() < 1e-4);
+        assert_eq!(tracker.last_acked_pose_seq, 42);
+        assert!(tracker.should_send(walker.feet, walker.mc_yaw, walker.mc_pitch, 0.065));
     }
 }

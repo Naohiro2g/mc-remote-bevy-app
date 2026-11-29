@@ -12,6 +12,7 @@ pub enum HudAction {
     WarpLastBlock,
     ResetPose,
     Resync,
+    SubmitChat { message: String },
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -35,6 +36,7 @@ pub struct HudViewModel {
     pub highlight_enabled: bool,
     pub pointer_locked: bool,
     pub has_last_placed_cell: bool,
+    pub chat_lines: Vec<String>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -85,6 +87,13 @@ mod imp {
             .and_then(|w| w.document())
             .is_some_and(|d| d.pointer_lock_element().is_some())
     }
+
+    pub fn is_web_chat_focused() -> bool {
+        web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.active_element())
+            .is_some_and(|el| el.id() == "chat-input")
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -101,7 +110,16 @@ mod imp {
         false
     }
 
-    pub fn format_native_hud_text(vm: &HudViewModel, ws_url: &str) -> String {
+    pub fn is_web_chat_focused() -> bool {
+        false
+    }
+
+    pub fn format_native_hud_text(
+        vm: &HudViewModel,
+        ws_url: &str,
+        is_typing_chat: bool,
+        native_chat_input: &str,
+    ) -> String {
         let mode_label = if vm.target_mode { "Target" } else { "Feet" };
         let flight = if vm.is_flying { "Fly" } else { "Walk" };
         let speed = if vm.is_fast_speed { "x2" } else { "x1" };
@@ -116,8 +134,15 @@ mod imp {
         } else {
             &vm.stream_id
         };
+        let recent_start = vm.chat_lines.len().saturating_sub(6);
+        let recent_chat = vm.chat_lines[recent_start..].join("\n");
+        let chat_prompt = if is_typing_chat {
+            format!("\nChat> {native_chat_input}_  (Enter:Send  Esc:Cancel)")
+        } else {
+            String::new()
+        };
         format!(
-            "[{mode_label}] {} / {} / #{}# ({:.0}deg) | {flight} {speed} | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | 0-8 Plot | L Last | V Speed | H Highlight",
+            "[{mode_label}] {} / {} / #{}# ({:.0}deg) | {flight} {speed} | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight\n--- Chat ---\n{recent_chat}{chat_prompt}",
             vm.abs_text,
             vm.rel_text,
             vm.dir_label_en,
@@ -130,7 +155,7 @@ mod imp {
     }
 }
 
-pub use imp::{drain_hud_actions, is_web_pointer_locked, push_hud_state};
+pub use imp::{drain_hud_actions, is_web_chat_focused, is_web_pointer_locked, push_hud_state};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use imp::format_native_hud_text;
