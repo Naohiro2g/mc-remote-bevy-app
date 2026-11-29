@@ -1,4 +1,4 @@
-//! `/ws/sync` WebSocket transport with automatic 4-second reconnect for both Native and Wasm.
+//! `/ws/sync` WebSocket transport with bidirectional text frames and 4-second reconnect.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransportStatus {
@@ -8,10 +8,18 @@ pub enum TransportStatus {
 }
 
 impl TransportStatus {
-    pub fn label(self) -> &'static str {
+    pub fn label_ja(self) -> &'static str {
+        match self {
+            Self::Connecting => "同期サーバーへ接続中...",
+            Self::Online => "オンライン（自動同期中）",
+            Self::OfflineReconnecting => "オフライン（自動再接続待ち）",
+        }
+    }
+
+    pub fn label_en(self) -> &'static str {
         match self {
             Self::Connecting => "Connecting...",
-            Self::Online => "Online",
+            Self::Online => "Online (syncing)",
             Self::OfflineReconnecting => "Offline (reconnecting)",
         }
     }
@@ -28,8 +36,12 @@ const RECONNECT_DELAY_SECS: f64 = 4.0;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod imp {
-    use std::sync::mpsc::{self, Receiver};
+    use std::io::ErrorKind;
+    use std::sync::mpsc::{self, Receiver, Sender};
     use std::thread;
+    use std::time::Duration;
+
+    use tungstenite::stream::MaybeTlsStream;
 
     use super::{RECONNECT_DELAY_SECS, TransportEvent, TransportStatus};
 
@@ -39,6 +51,7 @@ mod imp {
         in_flight: bool,
         next_reconnect_at: f64,
         rx: Option<Receiver<TransportEvent>>,
+        tx_out: Option<Sender<String>>,
     }
 
     impl SyncTransport {
@@ -49,6 +62,7 @@ mod imp {
                 in_flight: false,
                 next_reconnect_at: 0.0,
                 rx: None,
+                tx_out: None,
             };
             this.start_connect();
             this
@@ -56,6 +70,16 @@ mod imp {
 
         pub fn status(&self) -> TransportStatus {
             self.status
+        }
+
+        pub fn send_text(&mut self, payload: &str) -> bool {
+            if self.status != TransportStatus::Online {
+                return false;
+            }
+            if let Some(tx) = &self.tx_out {
+                return tx.send(payload.to_owned()).is_ok();
+            }
+            false
         }
 
         pub fn poll_events(&mut self, elapsed_secs: f64) -> Vec<TransportEvent> {
@@ -82,6 +106,7 @@ mod imp {
 
             if disconnected {
                 self.rx = None;
+                self.tx_out = None;
             }
 
             if !self.in_flight && elapsed_secs >= self.next_reconnect_at {
@@ -95,13 +120,34 @@ mod imp {
             self.status = TransportStatus::Connecting;
             self.in_flight = true;
             let (tx, rx) = mpsc::channel();
+            let (tx_out, rx_out) = mpsc::channel::<String>();
             self.rx = Some(rx);
+            self.tx_out = Some(tx_out);
             let url = self.url.clone();
 
             thread::spawn(move || match tungstenite::connect(&url) {
                 Ok((mut socket, _response)) => {
+                    let timeout = Some(Duration::from_millis(25));
+                    match socket.get_ref() {
+                        MaybeTlsStream::Plain(s) => {
+                            let _ = s.set_read_timeout(timeout);
+                        }
+                        MaybeTlsStream::Rustls(tls) => {
+                            let _ = tls.sock.set_read_timeout(timeout);
+                        }
+                        _ => {}
+                    }
                     let _ = tx.send(TransportEvent::Opened);
                     loop {
+                        while let Ok(outbound) = rx_out.try_recv() {
+                            if let Err(err) =
+                                socket.send(tungstenite::Message::Text(outbound.into()))
+                            {
+                                let _ = tx.send(TransportEvent::Closed(err.to_string()));
+                                return;
+                            }
+                        }
+
                         match socket.read() {
                             Ok(tungstenite::Message::Text(text)) => {
                                 if tx.send(TransportEvent::Message(text.to_string())).is_err() {
@@ -113,6 +159,9 @@ mod imp {
                                 break;
                             }
                             Ok(_) => {}
+                            Err(tungstenite::Error::Io(ref io_err))
+                                if io_err.kind() == ErrorKind::WouldBlock
+                                    || io_err.kind() == ErrorKind::TimedOut => {}
                             Err(err) => {
                                 let _ = tx.send(TransportEvent::Closed(err.to_string()));
                                 break;
@@ -175,6 +224,16 @@ mod imp {
 
         pub fn status(&self) -> TransportStatus {
             self.status
+        }
+
+        pub fn send_text(&mut self, payload: &str) -> bool {
+            if self.status != TransportStatus::Online {
+                return false;
+            }
+            if let Some(ws) = &self.socket {
+                return ws.send_with_str(payload).is_ok();
+            }
+            false
         }
 
         pub fn poll_events(&mut self, elapsed_secs: f64) -> Vec<TransportEvent> {

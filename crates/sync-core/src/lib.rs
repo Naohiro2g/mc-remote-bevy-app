@@ -3,4 +3,5 @@
 pub mod coords;
 pub mod protocol;
 pub mod url;
+pub mod walker;
 pub mod world;

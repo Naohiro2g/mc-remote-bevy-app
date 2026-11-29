@@ -3,10 +3,10 @@
 use std::collections::HashSet;
 
 use crate::coords::{
-    Int3, MAX_X, MAX_Z, MIN_X, MIN_Z, PLOT_COUNT, PLOT_GRASS_HALF, Y_MIN, Y_SEA, normalize_bounds,
-    plot_origin,
+    Int3, MAX_X, MAX_Z, MIN_X, MIN_Z, PLOT_COUNT, PLOT_GRASS_HALF, Vec3f, Y_MIN, Y_SEA, floor_cell,
+    normalize_bounds, plot_origin,
 };
-use crate::protocol::{BlockDeltaPayload, SnapshotPayload, SyncBlock};
+use crate::protocol::{ActiveStream, BlockDeltaPayload, SnapshotPayload, SyncBlock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum BlockKind {
@@ -106,6 +106,13 @@ impl WorldDiff {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RaycastHit {
+    pub cell: Int3,
+    pub distance: f32,
+    pub is_grass: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct WorldState {
     next_box_id: u64,
@@ -114,6 +121,8 @@ pub struct WorldState {
     pub world_epoch: i64,
     pub seq: i64,
     pub modified_block_count: u64,
+    pub last_placed_cell: Option<Int3>,
+    pub active_stream: Option<ActiveStream>,
 }
 
 impl WorldState {
@@ -126,6 +135,8 @@ impl WorldState {
             world_epoch: 0,
             seq: 0,
             modified_block_count: 0,
+            last_placed_cell: None,
+            active_stream: None,
         };
         let mut diff = WorldDiff::default();
         state.populate_initial_terrain(&mut diff);
@@ -136,14 +147,20 @@ impl WorldState {
         &self.boxes
     }
 
+    pub fn apply_stream_updated(&mut self, active_stream: Option<ActiveStream>) {
+        self.active_stream = active_stream;
+    }
+
     /// Resets the world to initial terrain and applies every region from a `snapshot` message.
     pub fn apply_snapshot(&mut self, snapshot: &SnapshotPayload) -> WorldDiff {
         let removed: Vec<BoxId> = self.boxes.iter().map(|b| b.id).collect();
         self.boxes.clear();
         self.revealed_eggs.clear();
         self.modified_block_count = 0;
+        self.last_placed_cell = None;
         self.world_epoch = snapshot.world_epoch;
         self.seq = snapshot.seq;
+        self.active_stream = snapshot.active_stream.clone();
 
         let mut scratch_diff = WorldDiff::default();
         self.populate_initial_terrain(&mut scratch_diff);
@@ -169,13 +186,178 @@ impl WorldState {
     pub fn apply_block_delta(&mut self, delta: &BlockDeltaPayload) -> WorldDiff {
         self.world_epoch = delta.world_epoch;
         self.seq = delta.seq;
-        let block = BlockAppearance::from_sync_block(&delta.block);
-        self.apply_region(
+        let (min, max) = normalize_bounds(
             Int3::from_array(delta.bounds.min),
             Int3::from_array(delta.bounds.max),
-            block,
-            true,
-        )
+        );
+        let block = BlockAppearance::from_sync_block(&delta.block);
+        let is_air = block.kind == BlockKind::Air;
+        self.last_placed_cell = Some(Int3::new(
+            (min.x + max.x) / 2,
+            if is_air { min.y } else { max.y },
+            (min.z + max.z) / 2,
+        ));
+        self.apply_region(min, max, block, true)
+    }
+
+    /// Casts a ray against all solid world boxes and returns the closest hit within `max_distance`.
+    pub fn raycast_solid(
+        &self,
+        origin: Vec3f,
+        direction: Vec3f,
+        max_distance: f32,
+    ) -> Option<RaycastHit> {
+        let len_sq =
+            direction.x * direction.x + direction.y * direction.y + direction.z * direction.z;
+        if len_sq < 1e-12 {
+            return None;
+        }
+        let inv_len = len_sq.sqrt().recip();
+        let dir = Vec3f::new(
+            direction.x * inv_len,
+            direction.y * inv_len,
+            direction.z * inv_len,
+        );
+
+        let mut best: Option<(f32, &WorldBox, Vec3f)> = None;
+        for b in &self.boxes {
+            if b.block.kind == BlockKind::Air {
+                continue;
+            }
+            let b_min = [b.min.x as f32, b.min.y as f32, b.min.z as f32];
+            let b_max = [
+                b.max.x as f32 + 1.0,
+                b.max.y as f32 + 1.0,
+                b.max.z as f32 + 1.0,
+            ];
+            let Some((t, normal)) = ray_aabb_intersect(origin, dir, b_min, b_max, max_distance)
+            else {
+                continue;
+            };
+            if best.is_none_or(|(best_t, _, _)| t < best_t) {
+                best = Some((t, b, normal));
+            }
+        }
+
+        let (distance, hit_box, normal) = best?;
+        let sample = Vec3f::new(
+            origin.x + dir.x * distance - normal.x * 0.001,
+            origin.y + dir.y * distance - normal.y * 0.001,
+            origin.z + dir.z * distance - normal.z * 0.001,
+        );
+        let raw_cell = floor_cell(sample);
+        let cell = Int3::new(
+            raw_cell.x.clamp(hit_box.min.x, hit_box.max.x),
+            raw_cell.y.clamp(hit_box.min.y, hit_box.max.y),
+            raw_cell.z.clamp(hit_box.min.z, hit_box.max.z),
+        );
+        Some(RaycastHit {
+            cell,
+            distance,
+            is_grass: hit_box.block.kind == BlockKind::Grass,
+        })
+    }
+
+    /// Resolves axis-separated AABB movement for a player cylinder/box centered at `feet`.
+    pub fn resolve_axis_move(
+        &self,
+        feet: Vec3f,
+        delta: Vec3f,
+        radius: f32,
+        height: f32,
+    ) -> (Vec3f, bool) {
+        const EPS: f32 = 1e-4;
+        let mut x = feet.x;
+        let mut y = feet.y;
+        let mut z = feet.z;
+
+        // X axis
+        if delta.x.abs() > 1e-7 {
+            let mut target_x = x + delta.x;
+            for b in &self.boxes {
+                if b.block.kind == BlockKind::Air {
+                    continue;
+                }
+                let by_min = b.min.y as f32;
+                let by_max = b.max.y as f32 + 1.0;
+                let bz_min = b.min.z as f32;
+                let bz_max = b.max.z as f32 + 1.0;
+                if y + height <= by_min + EPS || y >= by_max - EPS {
+                    continue;
+                }
+                if z + radius <= bz_min + EPS || z - radius >= bz_max - EPS {
+                    continue;
+                }
+                let bx_min = b.min.x as f32;
+                let bx_max = b.max.x as f32 + 1.0;
+                if delta.x > 0.0 && x + radius <= bx_min + EPS && target_x + radius > bx_min {
+                    target_x = target_x.min(bx_min - radius);
+                } else if delta.x < 0.0 && x - radius >= bx_max - EPS && target_x - radius < bx_max
+                {
+                    target_x = target_x.max(bx_max + radius);
+                }
+            }
+            x = target_x;
+        }
+
+        // Z axis
+        if delta.z.abs() > 1e-7 {
+            let mut target_z = z + delta.z;
+            for b in &self.boxes {
+                if b.block.kind == BlockKind::Air {
+                    continue;
+                }
+                let by_min = b.min.y as f32;
+                let by_max = b.max.y as f32 + 1.0;
+                let bx_min = b.min.x as f32;
+                let bx_max = b.max.x as f32 + 1.0;
+                if y + height <= by_min + EPS || y >= by_max - EPS {
+                    continue;
+                }
+                if x + radius <= bx_min + EPS || x - radius >= bx_max - EPS {
+                    continue;
+                }
+                let bz_min = b.min.z as f32;
+                let bz_max = b.max.z as f32 + 1.0;
+                if delta.z > 0.0 && z + radius <= bz_min + EPS && target_z + radius > bz_min {
+                    target_z = target_z.min(bz_min - radius);
+                } else if delta.z < 0.0 && z - radius >= bz_max - EPS && target_z - radius < bz_max
+                {
+                    target_z = target_z.max(bz_max + radius);
+                }
+            }
+            z = target_z;
+        }
+
+        // Y axis
+        let mut grounded = false;
+        let mut target_y = y + delta.y;
+        for b in &self.boxes {
+            if b.block.kind == BlockKind::Air {
+                continue;
+            }
+            let bx_min = b.min.x as f32;
+            let bx_max = b.max.x as f32 + 1.0;
+            let bz_min = b.min.z as f32;
+            let bz_max = b.max.z as f32 + 1.0;
+            if x + radius <= bx_min + EPS || x - radius >= bx_max - EPS {
+                continue;
+            }
+            if z + radius <= bz_min + EPS || z - radius >= bz_max - EPS {
+                continue;
+            }
+            let by_min = b.min.y as f32;
+            let by_max = b.max.y as f32 + 1.0;
+            if delta.y <= 0.0 && y >= by_max - EPS && target_y <= by_max + EPS {
+                target_y = target_y.max(by_max);
+                grounded = true;
+            } else if delta.y > 0.0 && y + height <= by_min + EPS && target_y + height > by_min {
+                target_y = target_y.min(by_min - height);
+            }
+        }
+        y = target_y;
+
+        (Vec3f::new(x, y, z), grounded)
     }
 
     /// Carves and optionally places a box region, returning the box diff.
@@ -435,6 +617,56 @@ pub fn box_volume(min: Int3, max: Int3) -> i64 {
     i64::from(max.x - min.x + 1) * i64::from(max.y - min.y + 1) * i64::from(max.z - min.z + 1)
 }
 
+fn ray_aabb_intersect(
+    origin: Vec3f,
+    dir: Vec3f,
+    b_min: [f32; 3],
+    b_max: [f32; 3],
+    max_distance: f32,
+) -> Option<(f32, Vec3f)> {
+    let o = [origin.x, origin.y, origin.z];
+    let d = [dir.x, dir.y, dir.z];
+
+    let mut t_min = 0.0_f32;
+    let mut t_max = max_distance;
+    let mut hit_normal = [0.0_f32; 3];
+
+    for axis in 0..3 {
+        if d[axis].abs() < 1e-8 {
+            if o[axis] < b_min[axis] || o[axis] > b_max[axis] {
+                return None;
+            }
+        } else {
+            let inv_d = 1.0 / d[axis];
+            let mut t1 = (b_min[axis] - o[axis]) * inv_d;
+            let mut t2 = (b_max[axis] - o[axis]) * inv_d;
+            let mut n = -1.0_f32;
+            if t1 > t2 {
+                std::mem::swap(&mut t1, &mut t2);
+                n = 1.0;
+            }
+            if t1 > t_min {
+                t_min = t1;
+                hit_normal = [0.0; 3];
+                hit_normal[axis] = n;
+            }
+            t_max = t_max.min(t2);
+            if t_min > t_max {
+                return None;
+            }
+        }
+    }
+
+    if t_min > 1e-4 && t_min <= max_distance {
+        Some((
+            t_min,
+            Vec3f::new(hit_normal[0], hit_normal[1], hit_normal[2]),
+        ))
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,5 +798,53 @@ mod tests {
                 .any(|b| b.block.kind == BlockKind::Diamond)
         );
         assert_boxes_disjoint(&state);
+    }
+
+    #[test]
+    fn raycast_and_collision_work_on_terrain_and_walls() {
+        let (mut state, _) = WorldState::new_with_initial_terrain();
+        let gold = BlockAppearance::from_block_id("minecraft:gold_block", false, false);
+        state.apply_region(Int3::new(100, 63, 100), Int3::new(100, 64, 100), gold, true);
+
+        // Raycast from south looking north at the gold pillar (within 16m)
+        let hit = state
+            .raycast_solid(
+                Vec3f::new(100.5, 64.6, 110.5),
+                Vec3f::new(0.0, 0.0, -1.0),
+                16.0,
+            )
+            .expect("should hit gold block");
+        assert_eq!(hit.cell, Int3::new(100, 64, 100));
+        assert!(!hit.is_grass);
+
+        // Beyond 16m should miss
+        assert!(
+            state
+                .raycast_solid(
+                    Vec3f::new(100.5, 64.6, 120.5),
+                    Vec3f::new(0.0, 0.0, -1.0),
+                    16.0
+                )
+                .is_none()
+        );
+
+        // Gravity onto grass y=62 lands at y=63.0
+        let (landed, grounded) = state.resolve_axis_move(
+            Vec3f::new(100.5, 63.04, 114.5),
+            Vec3f::new(0.0, -0.2, 0.0),
+            0.28,
+            1.8,
+        );
+        assert!(grounded);
+        assert!((landed.y - 63.0).abs() < 1e-5);
+
+        // Walking north into the gold pillar stops at z = 101.0 + 0.28
+        let (blocked, _) = state.resolve_axis_move(
+            Vec3f::new(100.5, 63.0, 101.5),
+            Vec3f::new(0.0, 0.0, -2.0),
+            0.28,
+            1.8,
+        );
+        assert!((blocked.z - 101.28).abs() < 1e-4, "got z={}", blocked.z);
     }
 }

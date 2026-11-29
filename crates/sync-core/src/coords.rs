@@ -150,6 +150,67 @@ pub fn bevy_forward_from_yxz(bevy_yaw_rad: f32, bevy_pitch_rad: f32) -> Vec3f {
     )
 }
 
+/// Floors a continuous world position to its enclosing Minecraft block cell.
+pub fn floor_cell(pos: Vec3f) -> Int3 {
+    Int3::new(
+        pos.x.floor() as i32,
+        pos.y.floor() as i32,
+        pos.z.floor() as i32,
+    )
+}
+
+/// Returns the coordinate relative to `origin`.
+pub fn relative_cell(cell: Int3, origin: Int3) -> Int3 {
+    Int3::new(cell.x - origin.x, cell.y - origin.y, cell.z - origin.z)
+}
+
+/// Returns compass azimuth in `[0, 360)` where North (`-Z`) = 0°, East (`+X`) = 90°, South (`+Z`) = 180°, West (`-X`) = 270°.
+pub fn compass_azimuth_deg(mc_yaw_deg: f32) -> f32 {
+    let az = (mc_yaw_deg + 180.0).rem_euclid(360.0);
+    if az >= 360.0 || az == -0.0 { 0.0 } else { az }
+}
+
+/// Maps compass azimuth degrees (`[0, 360)`) to an 8-direction index (`0..8`, starting at North clockwise).
+pub fn compass_dir_index(azimuth_deg: f32) -> usize {
+    (((azimuth_deg + 22.5) / 45.0).floor() as i32).rem_euclid(8) as usize
+}
+
+pub fn compass_label_ja(index: usize) -> &'static str {
+    const LABELS: [&str; 8] = ["北", "北東", "東", "南東", "南", "南西", "西", "北西"];
+    LABELS[index % 8]
+}
+
+pub fn compass_label_en(index: usize) -> &'static str {
+    const LABELS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    LABELS[index % 8]
+}
+
+/// Returns horizontal `(forward, right)` unit vectors on the XZ plane for `mc_yaw_deg`.
+pub fn mc_horizontal_basis(mc_yaw_deg: f32) -> (Vec3f, Vec3f) {
+    let psi = mc_yaw_deg.to_radians();
+    let forward = Vec3f::new(-psi.sin(), 0.0, psi.cos());
+    let right = Vec3f::new(-psi.cos(), 0.0, -psi.sin());
+    (forward, right)
+}
+
+/// Computes `(mc_yaw_deg, mc_pitch_deg)` looking from `eye` toward `target`.
+pub fn look_at_mc_yaw_pitch(eye: Vec3f, target: Vec3f) -> (f32, f32) {
+    let dx = target.x - eye.x;
+    let dy = target.y - eye.y;
+    let dz = target.z - eye.z;
+    let mc_yaw = if dx * dx + dz * dz > 1e-6 {
+        normalize_mc_yaw((-dx).atan2(dz).to_degrees())
+    } else {
+        DEFAULT_SPAWN_YAW_DEG
+    };
+    let flat_dist = (dx * dx + dz * dz).sqrt().max(0.1);
+    let mut mc_pitch = (-dy.atan2(flat_dist).to_degrees()).clamp(-85.0, 85.0);
+    if mc_pitch == -0.0 {
+        mc_pitch = 0.0;
+    }
+    (mc_yaw, mc_pitch)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,5 +365,33 @@ mod tests {
         let (center, size) = box_center_and_size(Int3::new(102, 65, 104), Int3::new(100, 63, 100));
         assert_eq!(center, Vec3f::new(101.5, 64.5, 102.5));
         assert_eq!(size, Vec3f::new(3.0, 3.0, 5.0));
+    }
+
+    #[test]
+    fn compass_basis_and_look_at_align_with_minecraft() {
+        assert_eq!(compass_dir_index(compass_azimuth_deg(-180.0)), 0);
+        assert_eq!(compass_label_ja(0), "北");
+        assert_eq!(compass_dir_index(compass_azimuth_deg(-90.0)), 2);
+        assert_eq!(compass_label_ja(2), "東");
+        assert_eq!(compass_dir_index(compass_azimuth_deg(0.0)), 4);
+        assert_eq!(compass_label_ja(4), "南");
+        assert_eq!(compass_dir_index(compass_azimuth_deg(90.0)), 6);
+        assert_eq!(compass_label_ja(6), "西");
+
+        // North: forward = -Z, right = +X
+        let (fwd, right) = mc_horizontal_basis(-180.0);
+        assert_vec_near(fwd, Vec3f::new(0.0, 0.0, -1.0), 1e-6, "north fwd");
+        assert_vec_near(right, Vec3f::new(1.0, 0.0, 0.0), 1e-6, "north right");
+
+        // East: forward = +X, right = +Z
+        let (fwd_e, right_e) = mc_horizontal_basis(-90.0);
+        assert_vec_near(fwd_e, Vec3f::new(1.0, 0.0, 0.0), 1e-6, "east fwd");
+        assert_vec_near(right_e, Vec3f::new(0.0, 0.0, 1.0), 1e-6, "east right");
+
+        // look_at north and slightly down
+        let (yaw, pitch) =
+            look_at_mc_yaw_pitch(Vec3f::new(0.0, 10.0, 10.0), Vec3f::new(0.0, 0.0, 0.0));
+        assert!((yaw - (-180.0)).abs() < 1e-4);
+        assert!((pitch - 45.0).abs() < 1e-4);
     }
 }
