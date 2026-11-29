@@ -1,0 +1,314 @@
+//! `/ws/sync` JSON messages following `Naohiro2g/mc-remote-unity-sandbox` @ `6ce475e`.
+
+use serde::{Deserialize, Deserializer, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncBounds {
+    pub min: [i32; 3],
+    pub max: [i32; 3],
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncBlockState {
+    #[serde(default, deserialize_with = "deserialize_lenient_bool")]
+    pub snowy: bool,
+    #[serde(default, deserialize_with = "deserialize_lenient_bool")]
+    pub unstable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncBlock {
+    pub block_id: String,
+    #[serde(default)]
+    pub state: Option<SyncBlockState>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncRegion {
+    pub bounds: SyncBounds,
+    pub block: SyncBlock,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveStream {
+    pub stream_id: String,
+    pub dimension: String,
+    pub origin: [i32; 3],
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorldConstantsPayload {
+    pub y_min: Option<i32>,
+    pub y_max: Option<i32>,
+    pub y_sea: Option<i32>,
+    pub y_ground: Option<i32>,
+    pub y_cloud: Option<i32>,
+    pub y_steve_min: Option<i32>,
+    pub y_steve_max: Option<i32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotPayload {
+    pub world_epoch: i64,
+    pub seq: i64,
+    #[serde(default)]
+    pub world_constants: Option<WorldConstantsPayload>,
+    #[serde(default)]
+    pub regions: Vec<SyncRegion>,
+    #[serde(default)]
+    pub active_stream: Option<ActiveStream>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockDeltaPayload {
+    pub world_epoch: i64,
+    pub seq: i64,
+    #[serde(default, deserialize_with = "deserialize_lenient_string")]
+    pub stream_id: String,
+    pub bounds: SyncBounds,
+    pub block: SyncBlock,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatPayload {
+    pub world_epoch: i64,
+    pub seq: i64,
+    #[serde(default, deserialize_with = "deserialize_lenient_string")]
+    pub stream_id: String,
+    #[serde(default, deserialize_with = "deserialize_lenient_string")]
+    pub message: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamUpdatedPayload {
+    #[serde(default)]
+    pub active_stream: Option<ActiveStream>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairResultPayload {
+    pub approved: bool,
+    #[serde(default, deserialize_with = "deserialize_lenient_string")]
+    pub pair_code: String,
+    #[serde(default, deserialize_with = "deserialize_lenient_string")]
+    pub reason: String,
+    #[serde(default)]
+    pub remaining_attempts: i32,
+    #[serde(default)]
+    pub active_stream: Option<ActiveStream>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayerPosePayload {
+    pub pose_seq: i64,
+    #[serde(default)]
+    pub has_pos: bool,
+    #[serde(default)]
+    pub pos: Option<[f64; 3]>,
+    #[serde(default)]
+    pub has_rotation: bool,
+    #[serde(default)]
+    pub yaw: Option<f64>,
+    #[serde(default)]
+    pub pitch: Option<f64>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ServerMessage {
+    Snapshot(SnapshotPayload),
+    BlockDelta(BlockDeltaPayload),
+    Chat(ChatPayload),
+    StreamUpdated(StreamUpdatedPayload),
+    PairResult(PairResultPayload),
+    PlayerPose(PlayerPosePayload),
+    Unknown(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ClientMessage<'a> {
+    #[serde(rename_all = "camelCase")]
+    Resync { viewer_id: &'a str },
+    #[serde(rename_all = "camelCase")]
+    ApprovePair {
+        viewer_id: &'a str,
+        pair_code: &'a str,
+    },
+    #[serde(rename_all = "camelCase")]
+    Chat {
+        viewer_id: &'a str,
+        message: &'a str,
+    },
+}
+
+/// Parses a single `/ws/sync` server JSON text frame without failing on unknown message `type`s.
+pub fn parse_server_message(raw: &str) -> Result<ServerMessage, serde_json::Error> {
+    let value: serde_json::Value = serde_json::from_str(raw)?;
+    let msg_type = value
+        .get("type")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+
+    match msg_type.as_str() {
+        "snapshot" => Ok(ServerMessage::Snapshot(serde_json::from_value(value)?)),
+        "blockDelta" => Ok(ServerMessage::BlockDelta(serde_json::from_value(value)?)),
+        "chat" => Ok(ServerMessage::Chat(serde_json::from_value(value)?)),
+        "streamUpdated" => Ok(ServerMessage::StreamUpdated(serde_json::from_value(value)?)),
+        "pairResult" => Ok(ServerMessage::PairResult(serde_json::from_value(value)?)),
+        "playerPose" => Ok(ServerMessage::PlayerPose(serde_json::from_value(value)?)),
+        _ => Ok(ServerMessage::Unknown(msg_type)),
+    }
+}
+
+fn deserialize_lenient_bool<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum BoolOrStr {
+        Bool(bool),
+        Str(String),
+        Null,
+    }
+
+    match BoolOrStr::deserialize(deserializer)? {
+        BoolOrStr::Bool(b) => Ok(b),
+        BoolOrStr::Str(s) => Ok(s.eq_ignore_ascii_case("true")),
+        BoolOrStr::Null => Ok(false),
+    }
+}
+
+fn deserialize_lenient_string<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<String>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_snapshot_from_display_sync_hub_format() {
+        let json = r#"{
+            "type": "snapshot",
+            "worldEpoch": 2,
+            "seq": 14,
+            "worldConstants": {
+                "yMin": -64, "yMax": 319, "ySea": 62, "yGround": 63,
+                "yCloud": 192, "ySteveMin": -64, "ySteveMax": 320
+            },
+            "regions": [
+                {
+                    "bounds": { "min": [100, 63, 100], "max": [102, 65, 102] },
+                    "block": { "block_id": "minecraft:gold_block", "state": {} }
+                },
+                {
+                    "bounds": { "min": [100, 62, 100], "max": [100, 62, 100] },
+                    "block": { "block_id": "minecraft:grass_block", "state": { "snowy": "true" } }
+                }
+            ],
+            "activeStream": {
+                "streamId": "stream_1",
+                "dimension": "minecraft:overworld",
+                "origin": [100, 0, 100]
+            }
+        }"#;
+
+        let msg = parse_server_message(json).expect("snapshot should parse");
+        match msg {
+            ServerMessage::Snapshot(s) => {
+                assert_eq!(s.world_epoch, 2);
+                assert_eq!(s.seq, 14);
+                assert_eq!(s.regions.len(), 2);
+                assert_eq!(s.regions[0].block.block_id, "minecraft:gold_block");
+                assert!(s.regions[1].block.state.as_ref().is_some_and(|st| st.snowy));
+                assert_eq!(
+                    s.active_stream.as_ref().map(|a| a.origin),
+                    Some([100, 0, 100])
+                );
+            }
+            other => panic!("unexpected variant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_block_delta_top_level_bounds_and_block() {
+        let json = r#"{
+            "type": "blockDelta",
+            "worldEpoch": 1,
+            "seq": 7,
+            "streamId": "s1",
+            "bounds": { "min": [101, 63, 101], "max": [103, 66, 103] },
+            "block": { "block_id": "minecraft:tnt", "state": { "unstable": true } }
+        }"#;
+
+        let msg = parse_server_message(json).expect("blockDelta should parse");
+        match msg {
+            ServerMessage::BlockDelta(d) => {
+                assert_eq!(d.world_epoch, 1);
+                assert_eq!(d.seq, 7);
+                assert_eq!(d.bounds.min, [101, 63, 101]);
+                assert_eq!(d.bounds.max, [103, 66, 103]);
+                assert_eq!(d.block.block_id, "minecraft:tnt");
+                assert!(d.block.state.as_ref().is_some_and(|st| st.unstable));
+            }
+            other => panic!("unexpected variant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_pair_result_with_null_reason() {
+        let json = r#"{
+            "type": "pairResult",
+            "approved": true,
+            "pairCode": "123-456",
+            "reason": null,
+            "remainingAttempts": 5,
+            "activeStream": {
+                "streamId": "stream_1",
+                "dimension": "minecraft:overworld",
+                "origin": [0, 0, 0]
+            }
+        }"#;
+        let msg = parse_server_message(json).expect("pairResult with null reason should parse");
+        match msg {
+            ServerMessage::PairResult(p) => {
+                assert!(p.approved);
+                assert_eq!(p.reason, "");
+                assert_eq!(p.pair_code, "123-456");
+            }
+            other => panic!("unexpected variant: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn ignores_unknown_message_types_safely() {
+        let json = r#"{"type":"futureFeature","payload":123}"#;
+        let msg = parse_server_message(json).expect("unknown type should not fail");
+        assert_eq!(msg, ServerMessage::Unknown("futureFeature".into()));
+    }
+
+    #[test]
+    fn serializes_client_resync_message() {
+        let msg = ClientMessage::Resync {
+            viewer_id: "v_0123456789abcdef0123456789abcdef",
+        };
+        let raw = serde_json::to_string(&msg).expect("serialize resync");
+        assert_eq!(
+            raw,
+            r#"{"type":"resync","viewerId":"v_0123456789abcdef0123456789abcdef"}"#
+        );
+    }
+}

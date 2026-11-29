@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Minecraft Remote Bevy Web App</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <main id="app-root">
+      <div id="loading-overlay">Loading mc-remote-bevy-app (WebGL2)...</div>
+      <canvas id="bevy-canvas"></canvas>
+    </main>
+    <script type="module">
+      import init from "./dist/bevy-app.js";
+
+      const loading = document.getElementById("loading-overlay");
+      try {
+        await init();
+        if (loading) {
+          loading.remove();
+        }
+      } catch (err) {
+        if (loading) {
+          loading.textContent = `Failed to load Bevy Web App: ${err}`;
+        }
+        console.error(err);
+      }
+    </script>
+  </body>
+</html>
