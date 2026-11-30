@@ -37,6 +37,7 @@ pub struct WorldRenderState {
 pub struct ChatState {
     pub lines: VecDeque<String>,
     pub pending_native_submits: Vec<String>,
+    pub has_logged_disconnect: bool,
 }
 
 impl Default for ChatState {
@@ -46,6 +47,7 @@ impl Default for ChatState {
         Self {
             lines,
             pending_native_submits: Vec::new(),
+            has_logged_disconnect: false,
         }
     }
 }
@@ -206,9 +208,22 @@ pub fn sync_world_system(
             TransportEvent::Opened => {
                 info!("Connected to /ws/sync: {}", config.base_ws_url);
                 walker.pose_sync.on_connected();
+                chat_state.has_logged_disconnect = false;
             }
             TransportEvent::Closed(reason) => {
                 warn!("/ws/sync disconnected: {reason}");
+                if !chat_state.has_logged_disconnect {
+                    chat_state.has_logged_disconnect = true;
+                    let detail = if reason.trim().is_empty() {
+                        "接続エラー"
+                    } else {
+                        reason.trim()
+                    };
+                    chat_state.push_line(format!(
+                        "[同期] 接続できませんでした ({}): {detail}",
+                        config.base_ws_url
+                    ));
+                }
             }
             TransportEvent::Message(raw) => match parse_server_message(&raw) {
                 Ok(ServerMessage::Snapshot(snapshot)) => {

@@ -254,7 +254,10 @@
         elCanvas.focus();
         if (document.pointerLockElement !== elCanvas && elCanvas.requestPointerLock) {
           try {
-            elCanvas.requestPointerLock();
+            const lockResult = elCanvas.requestPointerLock();
+            if (lockResult && typeof lockResult.catch === "function") {
+              lockResult.catch((err) => console.warn("Pointer lock rejected:", err));
+            }
           } catch (_) {}
         }
       });
