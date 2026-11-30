@@ -14,7 +14,9 @@ use sync_core::protocol::{
 use sync_core::world::{BlockKind, BoxId, WorldBox, WorldDiff, WorldState};
 
 use crate::config::AppConfig;
-use crate::hud_bridge::{HudAction, HudViewModel, drain_hud_actions, push_hud_state};
+use crate::hud_bridge::{
+    HudAction, HudViewModel, PerfViewModel, drain_hud_actions, push_hud_state, push_perf_stats,
+};
 use crate::mesh::{BoxMeshCache, build_repeated_cuboid_mesh};
 use crate::palette::BlockPalette;
 use crate::transport::{SyncTransport, TransportEvent, TransportStatus};
@@ -35,6 +37,7 @@ pub struct WorldRenderState {
 pub struct ChatState {
     pub lines: VecDeque<String>,
     pub pending_native_submits: Vec<String>,
+    pub has_logged_disconnect: bool,
 }
 
 impl Default for ChatState {
@@ -44,6 +47,7 @@ impl Default for ChatState {
         Self {
             lines,
             pending_native_submits: Vec::new(),
+            has_logged_disconnect: false,
         }
     }
 }
@@ -78,6 +82,14 @@ pub struct HudCache {
     last_native_typing: bool,
     #[cfg(not(target_arch = "wasm32"))]
     last_native_input: String,
+}
+
+#[derive(Resource, Default)]
+pub struct PerfTracker {
+    pub elapsed_secs: f32,
+    pub frames: u32,
+    pub fps: f32,
+    pub frame_ms: f32,
 }
 
 pub fn setup_scene(
@@ -196,9 +208,22 @@ pub fn sync_world_system(
             TransportEvent::Opened => {
                 info!("Connected to /ws/sync: {}", config.base_ws_url);
                 walker.pose_sync.on_connected();
+                chat_state.has_logged_disconnect = false;
             }
             TransportEvent::Closed(reason) => {
                 warn!("/ws/sync disconnected: {reason}");
+                if !chat_state.has_logged_disconnect {
+                    chat_state.has_logged_disconnect = true;
+                    let detail = if reason.trim().is_empty() {
+                        "接続エラー"
+                    } else {
+                        reason.trim()
+                    };
+                    chat_state.push_line(format!(
+                        "[同期] 接続できませんでした ({}): {detail}",
+                        config.base_ws_url
+                    ));
+                }
             }
             TransportEvent::Message(raw) => match parse_server_message(&raw) {
                 Ok(ServerMessage::Snapshot(snapshot)) => {
@@ -537,6 +562,32 @@ pub fn update_hud_system(
     hud_cache.last = Some(vm);
 }
 
+pub fn update_perf_system(
+    time: Res<Time<Real>>,
+    render_state: Res<WorldRenderState>,
+    mut tracker: ResMut<PerfTracker>,
+) {
+    tracker.elapsed_secs += time.delta_secs();
+    tracker.frames = tracker.frames.saturating_add(1);
+    if tracker.elapsed_secs < 0.5 {
+        return;
+    }
+
+    let elapsed = tracker.elapsed_secs.max(1e-4);
+    let frames = tracker.frames.max(1) as f32;
+    tracker.fps = frames / elapsed;
+    tracker.frame_ms = (elapsed * 1000.0) / frames;
+    tracker.elapsed_secs = 0.0;
+    tracker.frames = 0;
+
+    push_perf_stats(&PerfViewModel {
+        fps: tracker.fps,
+        frame_ms: tracker.frame_ms,
+        box_entities: render_state.entities.len(),
+        blocks_count: render_state.world.modified_block_count,
+    });
+}
+
 fn apply_world_diff(
     commands: &mut Commands,
     entities: &mut HashMap<BoxId, Entity>,
@@ -576,17 +627,7 @@ fn spawn_world_box(
     ));
 
     if entry.block.kind == BlockKind::Grass {
-        let top_w = if entry.is_terrain {
-            size.x
-        } else {
-            (size.x - 0.02).max(0.98)
-        };
-        let top_d = if entry.is_terrain {
-            size.z
-        } else {
-            (size.z - 0.02).max(0.98)
-        };
-        let top_mesh = meshes.add(Cuboid::new(top_w, 0.02, top_d));
+        let top_mesh = mesh_cache.get_or_insert_grass_top(meshes, size_vec, entry.is_terrain);
         let top_mat = if entry.block.snowy {
             palette.snowy_grass_top.clone()
         } else {

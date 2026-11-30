@@ -3,15 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Minecraft Remote Bevy Web App</title>
+    <title>マイクラリモコン Bevy Webアプリ</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
     <main id="app-root">
-      <div id="loading-overlay">読み込み中... mc-remote-bevy-app (WebGL2)</div>
+      <div id="loading-overlay">
+        <div class="loading-card">
+          <div id="loading-title">Bevy Webアプリを起動中...</div>
+          <progress id="loading-progress" aria-labelledby="loading-title"></progress>
+          <div id="loading-status" role="status" aria-live="polite">
+            WebGL2 と設定を確認しています...
+          </div>
+          <button id="btn-loading-reload" type="button" hidden>再読み込み</button>
+        </div>
+      </div>
       <canvas id="bevy-canvas" tabindex="0"></canvas>
 
-      <div id="hud-overlay">
+      <div id="hud-overlay" hidden>
+        <div id="perf-badge" class="hud-panel" hidden></div>
         <div id="crosshair" aria-hidden="true">+</div>
 
         <section id="hud-top" class="hud-panel">
@@ -95,7 +105,13 @@
       let lastChatKey = "";
 
       const elLoading = document.getElementById("loading-overlay");
+      const elLoadingTitle = document.getElementById("loading-title");
+      const elLoadingProgress = document.getElementById("loading-progress");
+      const elLoadingStatus = document.getElementById("loading-status");
+      const btnLoadingReload = document.getElementById("btn-loading-reload");
       const elCanvas = document.getElementById("bevy-canvas");
+      const elHudOverlay = document.getElementById("hud-overlay");
+      const elPerfBadge = document.getElementById("perf-badge");
       const elCrosshair = document.getElementById("crosshair");
       const elHudTop = document.getElementById("hud-top");
       const elHudDetail = document.getElementById("hud-detail");
@@ -238,7 +254,10 @@
         elCanvas.focus();
         if (document.pointerLockElement !== elCanvas && elCanvas.requestPointerLock) {
           try {
-            elCanvas.requestPointerLock();
+            const lockResult = elCanvas.requestPointerLock();
+            if (lockResult && typeof lockResult.catch === "function") {
+              lockResult.catch((err) => console.warn("Pointer lock rejected:", err));
+            }
           } catch (_) {}
         }
       });
@@ -338,15 +357,157 @@
         }
       };
 
-      try {
-        await init();
-        if (elLoading) elLoading.remove();
-      } catch (err) {
-        if (elLoading) {
-          elLoading.textContent = `Bevy Webアプリの読み込みに失敗しました: ${err}`;
+      const showPerfBadge = new URLSearchParams(window.location.search).get("perf") === "1";
+      const perfState = {
+        wasmBytes: 0,
+        wasmFetchMs: 0,
+        wasmInitMs: 0,
+        totalReadyMs: 0,
+        fps: 0,
+        frameMs: 0,
+        boxEntities: 0,
+        blocksCount: 0,
+      };
+      window.__mcRemotePerf = perfState;
+
+      window.__mcRemotePerfUpdate = (rawJson) => {
+        const stats = JSON.parse(rawJson);
+        perfState.fps = Number(stats.fps || 0);
+        perfState.frameMs = Number(stats.frameMs || 0);
+        perfState.boxEntities = Number(stats.boxEntities || 0);
+        perfState.blocksCount = Number(stats.blocksCount || 0);
+        if (showPerfBadge && elPerfBadge) {
+          elPerfBadge.hidden = false;
+          elPerfBadge.textContent = `${perfState.fps.toFixed(1)} FPS | ${perfState.frameMs.toFixed(1)} ms | boxes: ${perfState.boxEntities} | blocks: ${perfState.blocksCount} | load: ${(perfState.totalReadyMs / 1000).toFixed(2)}s`;
         }
-        console.error(err);
+      };
+
+      btnLoadingReload.addEventListener("click", () => {
+        window.location.reload();
+      });
+
+      function showBootError(title, detail) {
+        if (elLoadingTitle) elLoadingTitle.textContent = title;
+        if (elLoadingProgress) elLoadingProgress.hidden = true;
+        if (elLoadingStatus) elLoadingStatus.textContent = detail;
+        if (btnLoadingReload) btnLoadingReload.hidden = false;
+        if (elLoading) elLoading.classList.add("is-error");
       }
+
+      function hasWebGl2() {
+        try {
+          const probe = document.createElement("canvas");
+          return Boolean(probe.getContext("webgl2"));
+        } catch (_) {
+          return false;
+        }
+      }
+
+      async function loadRuntimeAppConfig() {
+        try {
+          const res = await fetch("./app-config.json", { cache: "no-store" });
+          if (!res.ok) return;
+          const cfg = await res.json();
+          if (cfg && typeof cfg.defaultWsUrl === "string" && cfg.defaultWsUrl.trim()) {
+            window.__mcRemoteDefaultWsUrl = cfg.defaultWsUrl.trim();
+          }
+        } catch (_) {}
+      }
+
+      async function boot() {
+        if (!hasWebGl2()) {
+          showBootError(
+            "WebGL2 を利用できません",
+            "このブラウザ環境では WebGL2 が無効または非対応です。Chrome / Edge / Firefox / Safari の最新版、およびブラウザのハードウェアアクセラレーション設定をご確認ください。"
+          );
+          return;
+        }
+
+        await loadRuntimeAppConfig();
+
+        const t0 = performance.now();
+        let tFetchEnd = t0;
+        try {
+          elLoadingStatus.textContent = "Wasm をダウンロード中...";
+          const wasmResp = await fetch("./dist/bevy-app_bg.wasm");
+          if (!wasmResp.ok) {
+            throw new Error(`Wasm 取得に失敗しました (${wasmResp.status} ${wasmResp.statusText})`);
+          }
+
+          if (wasmResp.body && typeof ReadableStream === "function") {
+            const contentLength = Number(wasmResp.headers.get("Content-Length") || "0");
+            const isEncoded = Boolean(wasmResp.headers.get("Content-Encoding"));
+            const hasTotal = !isEncoded && Number.isFinite(contentLength) && contentLength > 0;
+            if (hasTotal) {
+              elLoadingProgress.max = contentLength;
+              elLoadingProgress.value = 0;
+            } else {
+              elLoadingProgress.removeAttribute("value");
+            }
+
+            let loadedBytes = 0;
+            const reader = wasmResp.body.getReader();
+            const progressStream = new ReadableStream({
+              async pull(controller) {
+                const { done, value } = await reader.read();
+                if (done) {
+                  tFetchEnd = performance.now();
+                  perfState.wasmBytes = loadedBytes;
+                  perfState.wasmFetchMs = Math.round(tFetchEnd - t0);
+                  elLoadingProgress.removeAttribute("value");
+                  elLoadingStatus.textContent = "WebGL2 描画を初期化しています...";
+                  controller.close();
+                  return;
+                }
+                loadedBytes += value.byteLength;
+                const loadedMb = (loadedBytes / (1024 * 1024)).toFixed(1);
+                if (hasTotal) {
+                  const totalMb = (contentLength / (1024 * 1024)).toFixed(1);
+                  const pct = Math.min(100, Math.round((loadedBytes / contentLength) * 100));
+                  elLoadingProgress.value = Math.min(loadedBytes, contentLength);
+                  elLoadingStatus.textContent = `Wasm を読み込み中... ${pct}% (${loadedMb} / ${totalMb} MB)`;
+                } else {
+                  elLoadingStatus.textContent = `Wasm を読み込み中... ${loadedMb} MB`;
+                }
+                controller.enqueue(value);
+              },
+              cancel(reason) {
+                return reader.cancel(reason);
+              },
+            });
+
+            const wrappedResp = new Response(progressStream, {
+              status: wasmResp.status,
+              statusText: wasmResp.statusText,
+              headers: { "Content-Type": "application/wasm" },
+            });
+            await init({ module_or_path: wrappedResp });
+          } else {
+            await init({ module_or_path: wasmResp });
+            tFetchEnd = performance.now();
+            perfState.wasmFetchMs = Math.round(tFetchEnd - t0);
+          }
+
+          const tReady = performance.now();
+          perfState.totalReadyMs = Math.round(tReady - t0);
+          perfState.wasmInitMs = Math.max(0, Math.round(tReady - tFetchEnd));
+
+          if (elHudOverlay) elHudOverlay.hidden = false;
+          if (showPerfBadge && elPerfBadge) {
+            elPerfBadge.hidden = false;
+            elPerfBadge.textContent = `load: ${(perfState.totalReadyMs / 1000).toFixed(2)}s`;
+          }
+          if (elLoading) elLoading.remove();
+        } catch (err) {
+          showBootError(
+            "Bevy Webアプリの読み込みに失敗しました",
+            `${err instanceof Error ? err.message : String(err)}`
+          );
+          console.error(err);
+        }
+      }
+
+      await boot();
     </script>
   </body>
 </html>

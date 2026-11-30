@@ -5,12 +5,26 @@ pub const WEB_VIEWER_ID_STORAGE_KEY: &str = "mc_remote_bevy_viewer_id_v1";
 pub const NATIVE_WS_ENV_VAR: &str = "MC_REMOTE_APP_WS_URL";
 pub const APP_CONFIG_DIR_NAME: &str = "mc-remote-bevy-app";
 
-/// Resolves the WebSocket URL for Web builds: `?ws=` query wins, otherwise `<ws|wss>://<host>/ws/sync`.
-pub fn resolve_web_base_ws_url(page_protocol: &str, page_host: &str, page_search: &str) -> String {
-    if let Some(ws_override) = extract_query_param(page_search, "ws")
-        && !ws_override.is_empty()
-    {
-        return ws_override;
+/// Resolves the WebSocket URL for Web builds: `?ws=` query wins, then `runtime_default`,
+/// otherwise `<ws|wss>://<host>/ws/sync`.
+pub fn resolve_web_base_ws_url_with_default(
+    page_protocol: &str,
+    page_host: &str,
+    page_search: &str,
+    runtime_default: Option<&str>,
+) -> String {
+    if let Some(ws_override) = extract_query_param(page_search, "ws") {
+        let trimmed = ws_override.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+
+    if let Some(default_ws) = runtime_default {
+        let trimmed = default_ws.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
     }
 
     let scheme = if page_protocol.eq_ignore_ascii_case("https:") {
@@ -23,6 +37,11 @@ pub fn resolve_web_base_ws_url(page_protocol: &str, page_host: &str, page_search
     } else {
         format!("{scheme}://{page_host}/ws/sync")
     }
+}
+
+/// Resolves the WebSocket URL for Web builds without an external runtime default.
+pub fn resolve_web_base_ws_url(page_protocol: &str, page_host: &str, page_search: &str) -> String {
+    resolve_web_base_ws_url_with_default(page_protocol, page_host, page_search, None)
 }
 
 /// Resolves the WebSocket URL for native runs: CLI argument wins, then `MC_REMOTE_APP_WS_URL`, then default.
@@ -126,6 +145,41 @@ mod tests {
         assert_eq!(
             resolve_web_base_ws_url("https:", "app.example.com", "?lang=ja"),
             "wss://app.example.com/ws/sync"
+        );
+    }
+
+    #[test]
+    fn resolves_web_ws_url_with_runtime_default_precedence() {
+        assert_eq!(
+            resolve_web_base_ws_url_with_default("https:", "bevy-app.mc-remote.com", "", None),
+            "wss://bevy-app.mc-remote.com/ws/sync"
+        );
+        assert_eq!(
+            resolve_web_base_ws_url_with_default(
+                "https:",
+                "bevy-app.mc-remote.com",
+                "",
+                Some("wss://dotnet-sb.mc-remote.com/ws/sync"),
+            ),
+            "wss://dotnet-sb.mc-remote.com/ws/sync"
+        );
+        assert_eq!(
+            resolve_web_base_ws_url_with_default(
+                "https:",
+                "bevy-app.mc-remote.com",
+                "?ws=wss%3A%2F%2Foverride.example%2Fws%2Fsync",
+                Some("wss://dotnet-sb.mc-remote.com/ws/sync"),
+            ),
+            "wss://override.example/ws/sync"
+        );
+        assert_eq!(
+            resolve_web_base_ws_url_with_default(
+                "https:",
+                "bevy-app.mc-remote.com",
+                "",
+                Some("   "),
+            ),
+            "wss://bevy-app.mc-remote.com/ws/sync"
         );
     }
 

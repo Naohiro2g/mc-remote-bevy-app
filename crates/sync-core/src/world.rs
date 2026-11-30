@@ -847,4 +847,47 @@ mod tests {
         );
         assert!((blocked.z - 101.28).abs() < 1e-4, "got z={}", blocked.z);
     }
+
+    #[test]
+    fn large_scene_split_and_raycast_stay_consistent() {
+        let t0 = std::time::Instant::now();
+        let (mut state, _) = WorldState::new_with_initial_terrain();
+        let solid = BlockAppearance::from_block_id("minecraft:stone_bricks", false, false);
+        // 20 x 10 x 20 = 4,000 blocks placed in plot 0
+        state.apply_region(Int3::new(90, 64, 90), Int3::new(109, 73, 109), solid, true);
+        let fill_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // Carve 10 x 6 x 10 = 600 air blocks inside (3,400 remaining placed blocks)
+        let t1 = std::time::Instant::now();
+        let carve_diff = state.apply_region(
+            Int3::new(95, 66, 95),
+            Int3::new(104, 71, 104),
+            BlockAppearance::from_block_id("minecraft:air", false, false),
+            true,
+        );
+        let carve_ms = t1.elapsed().as_secs_f64() * 1000.0;
+
+        assert_eq!(state.modified_block_count, 3400);
+        assert!(!carve_diff.added.is_empty());
+        assert_boxes_disjoint(&state);
+
+        // Inside carved hollow should have no solid block; shooting out hits the inner wall.
+        let t2 = std::time::Instant::now();
+        let mut hits = 0_usize;
+        for i in 0..100 {
+            let x = 96.5 + (i % 8) as f32 * 0.5;
+            if state
+                .raycast_solid(Vec3f::new(x, 68.5, 100.0), Vec3f::new(0.0, 0.0, -1.0), 16.0)
+                .is_some_and(|h| h.cell.z == 94)
+            {
+                hits += 1;
+            }
+        }
+        let raycast_ms = t2.elapsed().as_secs_f64() * 1000.0;
+        assert_eq!(hits, 100);
+        eprintln!(
+            "sync-core perf: fill4000={fill_ms:.2}ms carve600={carve_ms:.2}ms raycast100={raycast_ms:.2}ms boxes={}",
+            state.boxes().len()
+        );
+    }
 }

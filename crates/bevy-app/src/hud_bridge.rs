@@ -39,11 +39,20 @@ pub struct HudViewModel {
     pub chat_lines: Vec<String>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PerfViewModel {
+    pub fps: f32,
+    pub frame_ms: f32,
+    pub box_entities: usize,
+    pub blocks_count: u64,
+}
+
 #[cfg(target_arch = "wasm32")]
 mod imp {
     use wasm_bindgen::{JsCast, JsValue};
 
-    use super::{HudAction, HudViewModel};
+    use super::{HudAction, HudViewModel, PerfViewModel};
 
     pub fn push_hud_state(vm: &HudViewModel) {
         let Some(window) = web_sys::window() else {
@@ -57,6 +66,23 @@ mod imp {
             return;
         };
         if let Ok(json) = serde_json::to_string(vm) {
+            let _ = func.call1(&window, &JsValue::from_str(&json));
+        }
+    }
+
+    pub fn push_perf_stats(perf: &PerfViewModel) {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Ok(func_val) =
+            js_sys::Reflect::get(&window, &JsValue::from_str("__mcRemotePerfUpdate"))
+        else {
+            return;
+        };
+        let Some(func) = func_val.dyn_ref::<js_sys::Function>() else {
+            return;
+        };
+        if let Ok(json) = serde_json::to_string(perf) {
             let _ = func.call1(&window, &JsValue::from_str(&json));
         }
     }
@@ -98,9 +124,11 @@ mod imp {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod imp {
-    use super::{HudAction, HudViewModel};
+    use super::{HudAction, HudViewModel, PerfViewModel};
 
     pub fn push_hud_state(_vm: &HudViewModel) {}
+
+    pub fn push_perf_stats(_perf: &PerfViewModel) {}
 
     pub fn drain_hud_actions() -> Vec<HudAction> {
         Vec::new()
@@ -155,7 +183,9 @@ mod imp {
     }
 }
 
-pub use imp::{drain_hud_actions, is_web_chat_focused, is_web_pointer_locked, push_hud_state};
+pub use imp::{
+    drain_hud_actions, is_web_chat_focused, is_web_pointer_locked, push_hud_state, push_perf_stats,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use imp::format_native_hud_text;

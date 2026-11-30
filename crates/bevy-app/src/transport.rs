@@ -64,7 +64,7 @@ mod imp {
                 rx: None,
                 tx_out: None,
             };
-            this.start_connect();
+            this.start_connect(0.0);
             this
         }
 
@@ -110,13 +110,13 @@ mod imp {
             }
 
             if !self.in_flight && elapsed_secs >= self.next_reconnect_at {
-                self.start_connect();
+                self.start_connect(elapsed_secs);
             }
 
             events
         }
 
-        fn start_connect(&mut self) {
+        fn start_connect(&mut self, _elapsed_secs: f64) {
             self.status = TransportStatus::Connecting;
             self.in_flight = true;
             let (tx, rx) = mpsc::channel();
@@ -218,7 +218,7 @@ mod imp {
                 socket: None,
                 _closures: Vec::new(),
             };
-            this.start_connect();
+            this.start_connect(0.0);
             this
         }
 
@@ -261,22 +261,30 @@ mod imp {
             }
 
             if !self.in_flight && elapsed_secs >= self.next_reconnect_at {
-                self.start_connect();
+                self.start_connect(elapsed_secs);
             }
 
             events
         }
 
-        fn start_connect(&mut self) {
+        fn start_connect(&mut self, elapsed_secs: f64) {
             self.close_socket();
             self.status = TransportStatus::Connecting;
             self.in_flight = true;
 
-            let Ok(ws) = WebSocket::new(&self.url) else {
-                self.status = TransportStatus::OfflineReconnecting;
-                self.in_flight = false;
-                self.next_reconnect_at = RECONNECT_DELAY_SECS;
-                return;
+            let ws = match WebSocket::new(&self.url) {
+                Ok(ws) => ws,
+                Err(err) => {
+                    self.status = TransportStatus::OfflineReconnecting;
+                    self.in_flight = false;
+                    self.next_reconnect_at = elapsed_secs + RECONNECT_DELAY_SECS;
+                    self.queue
+                        .borrow_mut()
+                        .push_back(TransportEvent::Closed(format!(
+                            "WebSocket init failed: {err:?}"
+                        )));
+                    return;
+                }
             };
 
             let q_open = Rc::clone(&self.queue);

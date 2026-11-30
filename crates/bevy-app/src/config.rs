@@ -6,7 +6,7 @@ use sync_core::url::{append_viewer_id_query, format_viewer_id, is_valid_viewer_i
 #[cfg(not(target_arch = "wasm32"))]
 use sync_core::url::{APP_CONFIG_DIR_NAME, NATIVE_WS_ENV_VAR, resolve_native_base_ws_url};
 #[cfg(target_arch = "wasm32")]
-use sync_core::url::{WEB_VIEWER_ID_STORAGE_KEY, resolve_web_base_ws_url};
+use sync_core::url::{WEB_VIEWER_ID_STORAGE_KEY, resolve_web_base_ws_url_with_default};
 
 #[derive(Resource, Clone, Debug)]
 pub struct AppConfig {
@@ -41,13 +41,19 @@ fn generate_viewer_id() -> String {
 #[cfg(target_arch = "wasm32")]
 fn load_base_ws_url() -> String {
     let Some(window) = web_sys::window() else {
-        return resolve_web_base_ws_url("http:", "", "");
+        return resolve_web_base_ws_url_with_default("http:", "", "", None);
     };
+    let runtime_default = js_sys::Reflect::get(
+        &window,
+        &wasm_bindgen::JsValue::from_str("__mcRemoteDefaultWsUrl"),
+    )
+    .ok()
+    .and_then(|val| val.as_string());
     let location = window.location();
     let protocol = location.protocol().unwrap_or_default();
     let host = location.host().unwrap_or_default();
     let search = location.search().unwrap_or_default();
-    resolve_web_base_ws_url(&protocol, &host, &search)
+    resolve_web_base_ws_url_with_default(&protocol, &host, &search, runtime_default.as_deref())
 }
 
 #[cfg(target_arch = "wasm32")]
