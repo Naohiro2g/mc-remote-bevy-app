@@ -61,6 +61,12 @@ http://127.0.0.1:8081/?ws=ws%3A%2F%2F127.0.0.1%3A5080%2Fws%2Fsync
 
 ※ `viewerId` は `localStorage` の `mc_remote_bevy_viewer_id_v1` に保存されるため、`Unity Webアプリ`（`mc_remote_unity_viewer_id_v1`）と同一ブラウザ上で競合しません。
 
+### 接続先の既定値（`app-config.json`）と性能計測（`?perf=1`）
+
+- **接続先の優先順位**: `?ws=` クエリパラメータ > `./app-config.json` の `defaultWsUrl` > 開いたページの `<ws|wss>://<host>/ws/sync`
+  - 配信環境に合わせて `web/app-config.json`（例: `{ "defaultWsUrl": "wss://dotnet-sb.mc-remote.com/ws/sync" }`）を配置すると、`?ws=` 無しの URL でも別ホストの `/ws/sync` を既定接続先として利用できます（任意。404 の場合は従来通り同ホスト `/ws/sync` を使用）。
+- **性能計測表示**: URL に `?perf=1` を付けると右上に `FPS / frame ms / box entities / blocks / load time` バッジが表示され、ブラウザの DevTools コンソールから `window.__mcRemotePerf` でも直近のロード時間・フレーム計測値を参照できます。
+
 ## 4. `Unity Webアプリ` と意図的に分けた箇所と理由（Slice 0〜2, 5）
 
 1. **座標系の符号反転を行わない（`crates/sync-core/src/coords.rs`）**:

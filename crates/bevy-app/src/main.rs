@@ -11,8 +11,8 @@ mod walker;
 use bevy::prelude::*;
 use config::AppConfig;
 use scene::{
-    setup_scene, sync_player_pose_system, sync_world_system, update_highlight_system,
-    update_hud_system,
+    PerfTracker, setup_scene, sync_player_pose_system, sync_world_system, update_highlight_system,
+    update_hud_system, update_perf_system,
 };
 use transport::SyncTransport;
 use walker::{PlayerWalker, draw_target_outline_system, walker_input_and_move_system};
@@ -46,6 +46,7 @@ fn main() {
         })
         .insert_resource(app_config)
         .init_resource::<PlayerWalker>()
+        .init_resource::<PerfTracker>()
         .insert_non_send(transport)
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window,
@@ -61,6 +62,7 @@ fn main() {
                 draw_target_outline_system,
                 update_highlight_system,
                 update_hud_system,
+                update_perf_system,
             )
                 .chain(),
         )

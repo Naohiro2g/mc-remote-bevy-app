@@ -9,6 +9,7 @@ use bevy::prelude::*;
 #[derive(Resource, Default)]
 pub struct BoxMeshCache {
     meshes: HashMap<(u32, u32, u32), Handle<Mesh>>,
+    grass_tops: HashMap<(u32, u32, bool), Handle<Mesh>>,
 }
 
 impl BoxMeshCache {
@@ -23,6 +24,35 @@ impl BoxMeshCache {
         }
         let handle = meshes.add(build_repeated_cuboid_mesh(size));
         self.meshes.insert(key, handle.clone());
+        handle
+    }
+
+    pub fn get_or_insert_grass_top(
+        &mut self,
+        meshes: &mut Assets<Mesh>,
+        size: Vec3,
+        is_terrain: bool,
+    ) -> Handle<Mesh> {
+        let key = (
+            size.x.round().max(1.0) as u32,
+            size.z.round().max(1.0) as u32,
+            is_terrain,
+        );
+        if let Some(handle) = self.grass_tops.get(&key) {
+            return handle.clone();
+        }
+        let top_w = if is_terrain {
+            size.x
+        } else {
+            (size.x - 0.02).max(0.98)
+        };
+        let top_d = if is_terrain {
+            size.z
+        } else {
+            (size.z - 0.02).max(0.98)
+        };
+        let handle = meshes.add(Cuboid::new(top_w, 0.02, top_d));
+        self.grass_tops.insert(key, handle.clone());
         handle
     }
 }
