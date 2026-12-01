@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROFILE="wasm-release"
 RUN_WASM_OPT="auto"
+REQUIRE_WASM_OPT="no"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -15,8 +16,12 @@ while [[ $# -gt 0 ]]; do
       RUN_WASM_OPT="no"
       shift
       ;;
+    --require-wasm-opt)
+      REQUIRE_WASM_OPT="yes"
+      shift
+      ;;
     -h|--help)
-      echo "Usage: $0 [--profile dev|wasm-ci|wasm-release] [--no-wasm-opt]"
+      echo "Usage: $0 [--profile dev|wasm-ci|wasm-release] [--no-wasm-opt] [--require-wasm-opt]"
       exit 0
       ;;
     *)
@@ -98,6 +103,10 @@ if [[ "$RUN_WASM_OPT" == "auto" && "$PROFILE" == "wasm-release" ]] && command -v
   SIZE_AFTER="$(wc -c < "$BG_WASM")"
   echo "After wasm-opt -Oz: $SIZE_AFTER bytes"
 else
+  if [[ "$REQUIRE_WASM_OPT" == "yes" ]]; then
+    echo "Error: --require-wasm-opt specified, but wasm-opt did not run (profile=$PROFILE, run_wasm_opt=$RUN_WASM_OPT, wasm-opt=$(command -v wasm-opt || echo missing))" >&2
+    exit 1
+  fi
   SIZE_AFTER="$SIZE_BEFORE"
 fi
 

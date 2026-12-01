@@ -434,4 +434,67 @@ mod tests {
             "[ペアリング] コードの有効期限が切れています (残り3回)"
         );
     }
+
+    #[test]
+    fn parses_unknown_block_id_and_extra_state_fields_in_snapshot_and_delta() {
+        let snap_raw = r#"{
+            "type": "snapshot",
+            "worldEpoch": 3,
+            "seq": 10,
+            "regions": [
+                {
+                    "bounds": { "min": [90, 63, 90], "max": [92, 64, 92] },
+                    "block": {
+                        "block_id": "minecraft:cherry_planks",
+                        "state": { "facing": "north", "waterlogged": false, "lit": true }
+                    }
+                },
+                {
+                    "bounds": { "min": [93, 63, 93], "max": [93, 63, 93] },
+                    "block": { "block_id": "minecraft:copper_bulb", "state": null }
+                }
+            ]
+        }"#;
+        let ServerMessage::Snapshot(snap) = parse_server_message(snap_raw).expect("parse snapshot")
+        else {
+            panic!("expected Snapshot");
+        };
+        assert_eq!(snap.regions.len(), 2);
+        assert_eq!(snap.regions[0].block.block_id, "minecraft:cherry_planks");
+        assert_eq!(snap.regions[1].block.block_id, "minecraft:copper_bulb");
+
+        let delta_raw = r#"{
+            "type": "blockDelta",
+            "worldEpoch": 3,
+            "seq": 11,
+            "streamId": "stream-1",
+            "bounds": { "min": [95, 65, 95], "max": [96, 65, 96] },
+            "block": {
+                "block_id": "minecraft:oak_stairs",
+                "state": { "half": "top", "shape": "straight", "age": 2, "unstable": true }
+            }
+        }"#;
+        let ServerMessage::BlockDelta(delta) =
+            parse_server_message(delta_raw).expect("parse blockDelta")
+        else {
+            panic!("expected BlockDelta");
+        };
+        assert_eq!(delta.block.block_id, "minecraft:oak_stairs");
+        assert!(delta.block.state.as_ref().is_some_and(|st| st.unstable));
+
+        let delta_no_state_raw = r#"{
+            "type": "blockDelta",
+            "worldEpoch": 3,
+            "seq": 12,
+            "bounds": { "min": [97, 65, 97], "max": [97, 65, 97] },
+            "block": { "block_id": "minecraft:amethyst_block" }
+        }"#;
+        let ServerMessage::BlockDelta(delta_no_state) =
+            parse_server_message(delta_no_state_raw).expect("parse blockDelta without state")
+        else {
+            panic!("expected BlockDelta");
+        };
+        assert_eq!(delta_no_state.block.block_id, "minecraft:amethyst_block");
+        assert!(delta_no_state.block.state.is_none());
+    }
 }

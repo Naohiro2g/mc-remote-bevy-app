@@ -44,7 +44,7 @@ SSOT にアクセスできるまで、McRemote 固有文脈に依存する設計
 - .NET箱庭のserverとUnity Webアプリのsourceを、このrepoへ複製しない。手元では、公開のimageか、unity-sandboxのserverを起動して使う。
 - Minecraft（Mojang）のtexture、model、音などの素材をcommitしない。自作か、licenseが明確で再配布できるものだけを使い、出どころを記録する。
 - `target/`、webのbuildの成果物など、生成されるものをcommitしない。
-- 公開の配信、release workflow、container imageは、knowledge SSOTで決まるまで足さない。
+- 公開の配信は GitHub Releases（pre-release）の zip と manifest（`2026-12-01-01`）。container imageは、knowledge SSOTで決まるまで足さない。
 - token、private endpoint、credential、operator-localの設定をcommitしない。
 - 横断する発見はlocalの`NOTES_ja.md`へ一時捕捉し、session／sliceの終わりにknowledge hubへ上げる。
 - 自分が編集したpathだけを明示stageする。

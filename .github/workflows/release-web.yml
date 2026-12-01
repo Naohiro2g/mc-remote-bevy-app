@@ -1,0 +1,114 @@
+name: Release Web Pre-release
+
+on:
+  push:
+    tags:
+      - "preview-*"
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  BINARYEN_VERSION: version_133
+  BINARYEN_SHA256: 2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489
+
+jobs:
+  release-web:
+    name: Build and package Bevy Web pre-release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: 1.100.0
+          components: rustfmt
+          targets: wasm32-unknown-unknown
+
+      - name: Read wasm-bindgen version from Cargo.lock
+        id: wbg
+        run: |
+          ver="$(awk '
+            /^\[\[package\]\]/ { in_pkg = 1; name = ""; version = ""; next }
+            in_pkg && /^name = / { gsub(/"/, "", $3); name = $3 }
+            in_pkg && /^version = / { gsub(/"/, "", $3); version = $3 }
+            in_pkg && /^$/ { if (name == "wasm-bindgen") { print version; found = 1; exit } in_pkg = 0 }
+            END { if (!found && in_pkg && name == "wasm-bindgen") print version }
+          ' Cargo.lock)"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+
+      - name: Install Binaryen wasm-opt (verified SHA-256)
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          tar_path="${tmp_dir}/binaryen.tar.gz"
+          curl -fsSL \
+            "https://github.com/WebAssembly/binaryen/releases/download/${BINARYEN_VERSION}/binaryen-${BINARYEN_VERSION}-x86_64-linux.tar.gz" \
+            -o "$tar_path"
+          echo "${BINARYEN_SHA256}  ${tar_path}" | sha256sum -c -
+          tar -xzf "$tar_path" -C "$tmp_dir"
+          echo "${tmp_dir}/binaryen-${BINARYEN_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Verify wasm-opt
+        run: wasm-opt --version
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format and unit check
+        run: |
+          cargo fmt --all -- --check
+          cargo test --locked -p sync-core
+
+      - name: Build optimized WebGL2 artifacts
+        run: ./scripts/build-web.sh --profile wasm-release --require-wasm-opt
+
+      - name: Package zip and manifest
+        run: |
+          tag_flag=""
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            tag_flag="--tag ${GITHUB_REF_NAME}"
+          fi
+          python3 scripts/package-web-release.py \
+            --out-dir release-dist \
+            --source-commit "${GITHUB_SHA}" \
+            ${tag_flag} \
+            --verify
+          ls -lh release-dist/
+          sha256sum release-dist/bevy-app-web.zip release-dist/bevy-app-web.manifest.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bevy-app-web-release
+          path: |
+            release-dist/bevy-app-web.zip
+            release-dist/bevy-app-web.manifest.json
+
+      - name: Create GitHub Pre-release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip_sha="$(sha256sum release-dist/bevy-app-web.zip | awk '{print $1}')"
+          manifest_sha="$(sha256sum release-dist/bevy-app-web.manifest.json | awk '{print $1}')"
+          cat > release-dist/release-notes.md <<EOF
+          Advance deploy pre-release archive (${GITHUB_SHA}).
+
+          - \`bevy-app-web.zip\` SHA-256: \`${zip_sha}\`
+          - \`bevy-app-web.manifest.json\` SHA-256: \`${manifest_sha}\`
+          EOF
+          sed -i 's/^          //' release-dist/release-notes.md
+          gh release create "${GITHUB_REF_NAME}" \
+            release-dist/bevy-app-web.zip \
+            release-dist/bevy-app-web.manifest.json \
+            --prerelease \
+            --title "mc-remote-bevy-app ${GITHUB_REF_NAME}" \
+            --notes-file release-dist/release-notes.md
