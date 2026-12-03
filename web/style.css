@@ -239,6 +239,27 @@ body,
   gap: 4px;
 }
 
+#lang-select {
+  color-scheme: dark;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 4px;
+  background: rgba(34, 44, 58, 0.9);
+  color: #f4f7fa;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 2px 6px;
+  cursor: pointer;
+}
+
+#lang-select:hover {
+  background: rgba(54, 70, 92, 0.95);
+}
+
+#lang-select:focus-visible {
+  outline: 2px solid #7cc4fa;
+  outline-offset: 1px;
+}
+
 button {
   appearance: none;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -356,7 +377,8 @@ button:disabled {
     gap: 4px;
   }
 
-  button {
+  button,
+  #lang-select {
     font-size: 11px;
     padding: 2px 6px;
   }

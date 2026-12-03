@@ -65,6 +65,7 @@ jobs:
       - name: Format and unit check
         run: |
           cargo fmt --all -- --check
+          python3 scripts/check-i18n.py
           cargo test --locked -p sync-core
 
       - name: Build optimized WebGL2 artifacts
