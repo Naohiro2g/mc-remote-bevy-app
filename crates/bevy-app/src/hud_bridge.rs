@@ -15,17 +15,94 @@ pub enum HudAction {
     SubmitChat { message: String },
 }
 
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ChatEntry {
+    Welcome,
+    SyncConnectFailed {
+        url: String,
+        reason: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    WorldResynced {
+        region_count: usize,
+    },
+    Chat {
+        tag: String,
+        message: String,
+    },
+    OriginSynced {
+        x: i32,
+        y: i32,
+        z: i32,
+    },
+    #[serde(rename_all = "camelCase")]
+    PairApproved {
+        pair_code: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    PairFailed {
+        reason: String,
+        remaining_attempts: i32,
+    },
+    LocalChat {
+        message: String,
+    },
+    PairRequiresOnline,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl ChatEntry {
+    pub fn format_native_ascii(&self) -> String {
+        match self {
+            Self::Welcome => "Welcome! Bevy App (.NET Sandbox viewer)".to_owned(),
+            Self::SyncConnectFailed { url, reason } => {
+                if reason.is_empty() {
+                    format!("[Sync] Connection failed ({url})")
+                } else {
+                    format!("[Sync] Connection failed ({url}): {reason}")
+                }
+            }
+            Self::WorldResynced { region_count } => {
+                format!("[Sync] World resynced ({region_count} regions)")
+            }
+            Self::Chat { tag, message } => format!("[{tag}] {message}"),
+            Self::OriginSynced { x, y, z } => {
+                format!("[Pairing] Origin synced to ({x}, {y}, {z})")
+            }
+            Self::PairApproved { pair_code } => format!("[Pairing] Approved ({pair_code})"),
+            Self::PairFailed {
+                reason,
+                remaining_attempts,
+            } => {
+                let detail = if reason.is_empty() {
+                    "rejected"
+                } else {
+                    reason.as_str()
+                };
+                if *remaining_attempts > 0 {
+                    format!("[Pairing] Failed: {detail} ({remaining_attempts} attempts left)")
+                } else {
+                    format!("[Pairing] Failed: {detail}")
+                }
+            }
+            Self::LocalChat { message } => format!("[Local] {message}"),
+            Self::PairRequiresOnline => {
+                "[Pairing] Connect to sync server to approve /mcremote pair".to_owned()
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HudViewModel {
     pub target_mode: bool,
     pub abs_text: String,
     pub rel_text: String,
-    pub dir_label_ja: &'static str,
-    pub dir_label_en: &'static str,
+    pub dir_index: usize,
     pub azimuth_deg: f32,
-    pub status_ja: &'static str,
-    pub status_en: &'static str,
+    pub status_key: &'static str,
     pub connected: bool,
     pub stream_id: String,
     pub world_epoch: i64,
@@ -36,7 +113,7 @@ pub struct HudViewModel {
     pub highlight_enabled: bool,
     pub pointer_locked: bool,
     pub has_last_placed_cell: bool,
-    pub chat_lines: Vec<String>,
+    pub chat_entries: Vec<ChatEntry>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -162,8 +239,18 @@ mod imp {
         } else {
             &vm.stream_id
         };
-        let recent_start = vm.chat_lines.len().saturating_sub(6);
-        let recent_chat = vm.chat_lines[recent_start..].join("\n");
+        let recent_start = vm.chat_entries.len().saturating_sub(6);
+        let recent_chat = vm.chat_entries[recent_start..]
+            .iter()
+            .map(super::ChatEntry::format_native_ascii)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let dir_label = sync_core::coords::compass_label_en(vm.dir_index);
+        let status_label = match vm.status_key {
+            "connecting" => crate::transport::TransportStatus::Connecting.label_en(),
+            "online" => crate::transport::TransportStatus::Online.label_en(),
+            _ => crate::transport::TransportStatus::OfflineReconnecting.label_en(),
+        };
         let chat_prompt = if is_typing_chat {
             format!("\nChat> {native_chat_input}_  (Enter:Send  Esc:Cancel)")
         } else {
@@ -173,9 +260,9 @@ mod imp {
             "[{mode_label}] {} / {} / #{}# ({:.0}deg) | {flight} {speed} | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight\n--- Chat ---\n{recent_chat}{chat_prompt}",
             vm.abs_text,
             vm.rel_text,
-            vm.dir_label_en,
+            dir_label,
             vm.azimuth_deg,
-            vm.status_en,
+            status_label,
             vm.world_epoch,
             vm.seq,
             vm.blocks_count,

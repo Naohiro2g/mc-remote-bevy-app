@@ -37,6 +37,7 @@
               </span>
             </div>
             <div class="hud-actions">
+              <select id="lang-select" aria-label="Language"></select>
               <button id="btn-target" type="button">脚 (Q×2)</button>
               <button id="btn-speed" type="button">速度×1</button>
               <button id="btn-collapse" type="button">たたむ</button>
@@ -54,7 +55,7 @@
         </section>
 
         <section id="hud-chat" class="hud-panel">
-          <div class="chat-title">チャット / ペアリング (/mcremote pair NNN-NNN)</div>
+          <div id="chat-title" class="chat-title">チャット / ペアリング (/mcremote pair NNN-NNN)</div>
           <div id="chat-log" class="chat-log" aria-live="polite"></div>
           <div class="chat-input-row">
             <button id="btn-pair-assist" type="button">入力補助</button>
@@ -71,7 +72,7 @@
         </section>
 
         <section id="hud-right" class="hud-panel">
-          <div class="plot-grid" aria-label="区画ワープ">
+          <div id="plot-grid" class="plot-grid" aria-label="区画ワープ">
             <button type="button" data-plot="0">区画0</button>
             <button type="button" data-plot="1">区画1</button>
             <button type="button" data-plot="2">区画2</button>
@@ -87,10 +88,10 @@
             <button id="btn-highlight" type="button">発光:ON</button>
           </div>
           <div class="key-hints">
-            <div>視線: 画面クリックで開始 (Escで解除)</div>
-            <div>移動: WASD/矢印 / ジャンプ: Space / 初期位置: R</div>
-            <div>飛行: Space×2 (上昇:Space 下降:Shift) 解除: Shift×2</div>
-            <div>会話: T または / | 座標切替(脚⇔照準): Q×2</div>
+            <div id="hint-look">視線: 画面クリックで開始 (Escで解除)</div>
+            <div id="hint-move">移動: WASD/矢印 / ジャンプ: Space / 初期位置: R</div>
+            <div id="hint-fly">飛行: Space×2 (上昇:Space 下降:Shift) 解除: Shift×2</div>
+            <div id="hint-chat-toggle">会話: T または / | 座標切替(脚⇔照準): Q×2</div>
           </div>
         </section>
       </div>
@@ -98,6 +99,102 @@
 
     <script type="module">
       import init from "./dist/bevy-app.js";
+
+      const LANG_STORAGE_KEY = "mc_remote_bevy_lang_v1";
+      const FALLBACK_LOCALE_LIST = [
+        { code: "ja", nativeName: "日本語" },
+        { code: "ja-Hira", nativeName: "にほんご" },
+        { code: "en", nativeName: "English" },
+        { code: "it", nativeName: "Italiano" },
+        { code: "es", nativeName: "Español" },
+        { code: "fr", nativeName: "Français" },
+        { code: "de", nativeName: "Deutsch" },
+        { code: "nl", nativeName: "Nederlands" },
+        { code: "sv", nativeName: "Svenska" },
+        { code: "pt-BR", nativeName: "Português (BR)" },
+        { code: "hi", nativeName: "हिन्दी" },
+        { code: "zh-TW", nativeName: "繁體中文" },
+        { code: "zh-CN", nativeName: "简体中文" },
+      ];
+      const FALLBACK_EN = {
+        pageTitle: "McRemote Bevy Web App",
+        loadingTitle: "Starting Bevy Web App...",
+        loadingChecking: "Checking WebGL2 and configuration...",
+        loadingDownloadingWasm: "Downloading Wasm...",
+        loadingProgressPct: "Loading Wasm... {pct}% ({loaded} / {total} MB)",
+        loadingProgressMb: "Loading Wasm... {loaded} MB",
+        loadingInitWebgl2: "Initializing WebGL2 renderer...",
+        loadingReload: "Reload",
+        webgl2UnsupportedTitle: "WebGL2 is unavailable",
+        webgl2UnsupportedDetail:
+          "WebGL2 is disabled or unsupported in this browser environment. Please check that you are using a current version of Chrome / Edge / Firefox / Safari and have hardware acceleration enabled.",
+        loadFailedTitle: "Failed to load Bevy Web App",
+        wasmFetchFailed: "Failed to fetch Wasm ({status} {statusText})",
+        langLabel: "Language",
+        modeFeet: "Feet",
+        modeTarget: "Target",
+        btnTargetFeet: "Feet (Q×2)",
+        btnTargetAim: "Target (Q×2)",
+        btnSpeed1: "Speed ×1",
+        btnSpeed2: "Speed ×2",
+        btnCollapse: "Collapse",
+        btnExpand: "Expand",
+        btnResync: "Resync",
+        btnFullscreen: "Fullscreen",
+        btnReset: "Reset Pose",
+        statusConnecting: "Connecting...",
+        statusOnline: "Online (syncing)",
+        statusOffline: "Offline (reconnecting)",
+        streamConnected: "Connected ({streamId})",
+        streamUnpaired: "Unpaired",
+        blocksCount: "{count} blocks",
+        moveFly: "Fly",
+        moveWalk: "Walk",
+        compass0: "N",
+        compass1: "NE",
+        compass2: "E",
+        compass3: "SE",
+        compass4: "S",
+        compass5: "SW",
+        compass6: "W",
+        compass7: "NW",
+        chatTitle: "Chat / Pairing (/mcremote pair NNN-NNN)",
+        btnPairAssist: "Pair Assist",
+        chatPlaceholder: "Message or /mcremote pair NNN-NNN",
+        btnSend: "Send",
+        plotGridAria: "Plot Warp",
+        plotLabel: "Plot {index}",
+        btnLastBlock: "Go to Last Block",
+        btnHighlightOn: "Highlight: ON",
+        btnHighlightOff: "Highlight: OFF",
+        hintLook: "Look: Click canvas to start (Esc to unlock)",
+        hintMove: "Move: WASD/Arrows / Jump: Space / Reset: R",
+        hintFly: "Fly: Space×2 (Up: Space, Down: Shift) Land: Shift×2",
+        hintChatToggle: "Chat: T or / | Mode (Feet⇔Target): Q×2",
+        chatWelcome: "Welcome! Bevy Web App (.NET Sandbox viewer)",
+        chatSyncConnectFailed: "[Sync] Connection failed ({url}): {detail}",
+        chatSyncConnectErrorDefault: "Connection error",
+        chatWorldResynced: "[Sync] World resynced ({count} regions)",
+        chatOriginSynced: "[Pairing] Origin synced to ({x}, {y}, {z})",
+        chatPairApproved: "[Pairing] Approved ({pairCode})",
+        chatPairFailed: "[Pairing] {detail}",
+        chatPairFailedWithAttempts: "[Pairing] {detail} ({attempts} attempts left)",
+        chatLocalMessage: "[Local] {message}",
+        chatPairRequiresOnline: "[Pairing] Connect to sync server to approve /mcremote pair",
+        pairReasonExpired: "The pairing code has expired.",
+        pairReasonRateLimited: "Too many attempts. Please wait a moment.",
+        pairReasonInvalidFormat: "Invalid pairing code format (NNN-NNN).",
+        pairReasonInvalidCode: "Invalid pairing code.",
+        pairReasonNotFound: "No matching pairing code was found.",
+        pairReasonDefault: "Pairing could not be approved.",
+      };
+
+      const localeCache = new Map([["en", FALLBACK_EN]]);
+      let supportedLocales = FALLBACK_LOCALE_LIST;
+      let defaultLocale = "en";
+      let currentLocale = "en";
+      let currentMessages = FALLBACK_EN;
+      let lastVm = null;
 
       const actionQueue = [];
       let hudCollapsed = false;
@@ -124,9 +221,16 @@
       const elDir = document.getElementById("hud-dir");
       const elDirWrap = document.getElementById("hud-dir-wrap");
       const elStatusLine = document.getElementById("hud-status-line");
+      const elChatTitle = document.getElementById("chat-title");
       const elChatLog = document.getElementById("chat-log");
       const elChatInput = document.getElementById("chat-input");
+      const elPlotGrid = document.getElementById("plot-grid");
+      const elHintLook = document.getElementById("hint-look");
+      const elHintMove = document.getElementById("hint-move");
+      const elHintFly = document.getElementById("hint-fly");
+      const elHintChatToggle = document.getElementById("hint-chat-toggle");
 
+      const elLangSelect = document.getElementById("lang-select");
       const btnTarget = document.getElementById("btn-target");
       const btnSpeed = document.getElementById("btn-speed");
       const btnCollapse = document.getElementById("btn-collapse");
@@ -137,6 +241,175 @@
       const btnChatSend = document.getElementById("btn-chat-send");
       const btnLastBlock = document.getElementById("btn-last-block");
       const btnHighlight = document.getElementById("btn-highlight");
+
+      function t(key, vars) {
+        let template =
+          (currentMessages && currentMessages[key]) ??
+          FALLBACK_EN[key] ??
+          key;
+        if (!vars) return template;
+        return String(template).replace(/\{([A-Za-z0-9_]+)\}/g, (_, name) =>
+          Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : `{${name}}`
+        );
+      }
+
+      function normalizeLocaleTag(raw) {
+        if (typeof raw !== "string") return "";
+        return raw.trim().replace(/_/g, "-");
+      }
+
+      function matchSupportedLocale(raw, codes) {
+        const cleaned = normalizeLocaleTag(raw);
+        if (!cleaned) return null;
+        const lower = cleaned.toLowerCase();
+
+        const exact = codes.find((c) => c.toLowerCase() === lower);
+        if (exact) return exact;
+
+        if (lower.startsWith("zh")) {
+          if (
+            lower.includes("hant") ||
+            lower.endsWith("-tw") ||
+            lower.endsWith("-hk") ||
+            lower.endsWith("-mo")
+          ) {
+            return codes.includes("zh-TW") ? "zh-TW" : null;
+          }
+          return codes.includes("zh-CN") ? "zh-CN" : null;
+        }
+
+        const primary = lower.split("-")[0];
+        if (!primary) return null;
+        const primaryMatch = codes.find((c) => c.toLowerCase().split("-")[0] === primary);
+        return primaryMatch || null;
+      }
+
+      function resolveInitialLocale(codes, fallbackCode) {
+        const urlLang = new URLSearchParams(window.location.search).get("lang");
+        const fromUrl = matchSupportedLocale(urlLang, codes);
+        if (fromUrl) return fromUrl;
+
+        try {
+          const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
+          const fromStorage = matchSupportedLocale(saved, codes);
+          if (fromStorage) return fromStorage;
+        } catch (_) {}
+
+        const navList = Array.isArray(navigator.languages) && navigator.languages.length > 0
+          ? navigator.languages
+          : [navigator.language];
+        for (const candidate of navList) {
+          const matched = matchSupportedLocale(candidate, codes);
+          if (matched) return matched;
+        }
+
+        return codes.includes(fallbackCode) ? fallbackCode : codes[0] || "en";
+      }
+
+      async function loadLocaleMessages(code) {
+        if (localeCache.has(code)) return localeCache.get(code);
+        try {
+          const res = await fetch(`./i18n/${encodeURIComponent(code)}.json`, { cache: "no-store" });
+          if (res.ok) {
+            const parsed = await res.json();
+            if (parsed && typeof parsed === "object") {
+              const merged = { ...FALLBACK_EN, ...parsed };
+              localeCache.set(code, merged);
+              return merged;
+            }
+          }
+        } catch (_) {}
+        return localeCache.get("en") || FALLBACK_EN;
+      }
+
+      function populateLangSelect() {
+        elLangSelect.replaceChildren(
+          ...supportedLocales.map((entry) => {
+            const opt = document.createElement("option");
+            opt.value = entry.code;
+            opt.textContent = entry.nativeName;
+            return opt;
+          })
+        );
+        elLangSelect.value = currentLocale;
+      }
+
+      function applyStaticTexts() {
+        document.documentElement.lang = currentLocale;
+        document.title = t("pageTitle");
+        elLangSelect.setAttribute("aria-label", t("langLabel"));
+        if (elLoadingTitle && !elLoading.classList.contains("is-error")) {
+          elLoadingTitle.textContent = t("loadingTitle");
+        }
+        if (btnLoadingReload) btnLoadingReload.textContent = t("loadingReload");
+        if (elChatTitle) elChatTitle.textContent = t("chatTitle");
+        btnPairAssist.textContent = t("btnPairAssist");
+        elChatInput.placeholder = t("chatPlaceholder");
+        btnChatSend.textContent = t("btnSend");
+        if (elPlotGrid) elPlotGrid.setAttribute("aria-label", t("plotGridAria"));
+        for (const btn of elHudRight.querySelectorAll("button[data-plot]")) {
+          const index = btn.getAttribute("data-plot") || "0";
+          btn.textContent = t("plotLabel", { index });
+        }
+        btnResync.textContent = t("btnResync");
+        btnFullscreen.textContent = t("btnFullscreen");
+        btnReset.textContent = t("btnReset");
+        btnCollapse.textContent = hudCollapsed ? t("btnExpand") : t("btnCollapse");
+        btnLastBlock.textContent = t("btnLastBlock");
+        if (elHintLook) elHintLook.textContent = t("hintLook");
+        if (elHintMove) elHintMove.textContent = t("hintMove");
+        if (elHintFly) elHintFly.textContent = t("hintFly");
+        if (elHintChatToggle) elHintChatToggle.textContent = t("hintChatToggle");
+        if (!lastVm) {
+          elModeTag.textContent = `[${t("modeFeet")}]`;
+          elDir.textContent = t("compass0");
+          btnTarget.textContent = t("btnTargetFeet");
+          btnSpeed.textContent = t("btnSpeed1");
+          btnHighlight.textContent = t("btnHighlightOn");
+          elStatusLine.textContent = `${t("statusConnecting")} | ${t("blocksCount", { count: 0 })} | ${t("moveWalk")}`;
+        }
+      }
+
+      async function setLocale(code, persist) {
+        const codes = supportedLocales.map((entry) => entry.code);
+        const resolved = matchSupportedLocale(code, codes) || defaultLocale || "en";
+        currentMessages = await loadLocaleMessages(resolved);
+        currentLocale = resolved;
+        elLangSelect.value = resolved;
+        if (persist) {
+          try {
+            window.localStorage.setItem(LANG_STORAGE_KEY, resolved);
+          } catch (_) {}
+        }
+        applyStaticTexts();
+        if (lastVm) {
+          renderHud(lastVm, true);
+        }
+      }
+
+      async function initI18n() {
+        try {
+          const res = await fetch("./i18n/index.json", { cache: "no-store" });
+          if (res.ok) {
+            const idx = await res.json();
+            if (idx && Array.isArray(idx.locales) && idx.locales.length > 0) {
+              supportedLocales = idx.locales.filter(
+                (entry) => entry && typeof entry.code === "string" && typeof entry.nativeName === "string"
+              );
+              if (typeof idx.defaultLocale === "string" && idx.defaultLocale.trim()) {
+                defaultLocale = idx.defaultLocale.trim();
+              }
+            }
+          }
+        } catch (_) {}
+        const codes = supportedLocales.map((entry) => entry.code);
+        const initial = resolveInitialLocale(codes, defaultLocale);
+        populateLangSelect();
+        const hasUrlOverride = Boolean(
+          matchSupportedLocale(new URLSearchParams(window.location.search).get("lang"), codes)
+        );
+        await setLocale(initial, hasUrlOverride);
+      }
 
       function pushAction(action, btn) {
         actionQueue.push(action);
@@ -204,7 +477,9 @@
       window.addEventListener(
         "keydown",
         (e) => {
-          if (document.activeElement === elChatInput) return;
+          if (document.activeElement === elChatInput || document.activeElement === elLangSelect) {
+            return;
+          }
           if (e.ctrlKey || e.metaKey || e.altKey) return;
           if (e.key === "t" || e.key === "T") {
             e.preventDefault();
@@ -225,6 +500,24 @@
         },
         true
       );
+
+      for (const evName of ["keydown", "keyup", "keypress"]) {
+        elLangSelect.addEventListener(evName, (e) => {
+          e.stopPropagation();
+          if (evName === "keydown" && e.key === "Escape") {
+            e.preventDefault();
+            elLangSelect.blur();
+            elCanvas.focus();
+          }
+        });
+      }
+
+      elLangSelect.addEventListener("change", () => {
+        const selected = elLangSelect.value;
+        elLangSelect.blur();
+        elCanvas.focus();
+        void setLocale(selected, true);
+      });
 
       window.addEventListener("paste", (e) => {
         if (document.activeElement === elChatInput) return;
@@ -289,7 +582,7 @@
         elHudDetail.hidden = hudCollapsed;
         elHudChat.hidden = hudCollapsed;
         elHudRight.hidden = hudCollapsed;
-        btnCollapse.textContent = hudCollapsed ? "ひらく" : "たたむ";
+        btnCollapse.textContent = hudCollapsed ? t("btnExpand") : t("btnCollapse");
         btnCollapse.blur();
       });
 
@@ -316,14 +609,82 @@
         return JSON.stringify(actionQueue.splice(0, actionQueue.length));
       };
 
-      window.__mcRemoteHudUpdate = (rawJson) => {
-        const vm = JSON.parse(rawJson);
-        elModeTag.textContent = vm.targetMode ? "[照準]" : "[脚]";
+      function statusTextForKey(statusKey) {
+        switch (statusKey) {
+          case "connecting":
+            return t("statusConnecting");
+          case "online":
+            return t("statusOnline");
+          default:
+            return t("statusOffline");
+        }
+      }
+
+      function formatPairReason(reason) {
+        switch (reason) {
+          case "pair_expired":
+          case "pair_code_expired":
+            return t("pairReasonExpired");
+          case "rate_limited":
+            return t("pairReasonRateLimited");
+          case "invalid_pair_code_format":
+            return t("pairReasonInvalidFormat");
+          case "invalid_pair_code":
+            return t("pairReasonInvalidCode");
+          case "pair_not_found":
+            return t("pairReasonNotFound");
+          default:
+            return reason || t("pairReasonDefault");
+        }
+      }
+
+      function formatChatEntry(entry) {
+        if (!entry || typeof entry !== "object") return String(entry ?? "");
+        switch (entry.kind) {
+          case "welcome":
+            return t("chatWelcome");
+          case "syncConnectFailed":
+            return t("chatSyncConnectFailed", {
+              url: entry.url || "",
+              detail: (entry.reason || "").trim() || t("chatSyncConnectErrorDefault"),
+            });
+          case "worldResynced":
+            return t("chatWorldResynced", { count: entry.regionCount ?? 0 });
+          case "chat":
+            return `[${entry.tag || "chat"}] ${entry.message || ""}`;
+          case "originSynced":
+            return t("chatOriginSynced", {
+              x: entry.x ?? 0,
+              y: entry.y ?? 0,
+              z: entry.z ?? 0,
+            });
+          case "pairApproved":
+            return t("chatPairApproved", { pairCode: entry.pairCode || "" });
+          case "pairFailed": {
+            const detail = formatPairReason(entry.reason || "");
+            const attempts = Number(entry.remainingAttempts || 0);
+            if (attempts > 0) {
+              return t("chatPairFailedWithAttempts", { detail, attempts });
+            }
+            return t("chatPairFailed", { detail });
+          }
+          case "localChat":
+            return t("chatLocalMessage", { message: entry.message || "" });
+          case "pairRequiresOnline":
+            return t("chatPairRequiresOnline");
+          default:
+            return String(entry.message || entry.kind || "");
+        }
+      }
+
+      function renderHud(vm, forceChatRerender) {
+        elModeTag.textContent = vm.targetMode ? `[${t("modeTarget")}]` : `[${t("modeFeet")}]`;
         elModeTag.className = vm.targetMode ? "mode-target" : "mode-feet";
         elAbs.textContent = vm.absText;
         elAbs.className = vm.targetMode ? "coord-abs target-active" : "coord-abs";
         elRel.textContent = vm.relText;
-        elDir.textContent = vm.dirLabelJa;
+        const dirIdx = Number(vm.dirIndex || 0) % 8;
+        elDir.textContent = t(`compass${dirIdx}`);
 
         const hue = Math.round(vm.azimuthDeg);
         elDir.style.color = `hsl(${hue}, 65%, 74%)`;
@@ -331,30 +692,39 @@
           h.style.color = `hsl(${hue}, 85%, 68%)`;
         }
 
-        btnTarget.textContent = vm.targetMode ? "照準 (Q×2)" : "脚 (Q×2)";
-        btnSpeed.textContent = vm.isFastSpeed ? "速度×2" : "速度×1";
+        btnTarget.textContent = vm.targetMode ? t("btnTargetAim") : t("btnTargetFeet");
+        btnSpeed.textContent = vm.isFastSpeed ? t("btnSpeed2") : t("btnSpeed1");
         btnResync.disabled = !vm.connected;
-        btnHighlight.textContent = vm.highlightEnabled ? "発光:ON" : "発光:OFF";
+        btnHighlight.textContent = vm.highlightEnabled ? t("btnHighlightOn") : t("btnHighlightOff");
 
-        const streamPart = vm.streamId ? `接続中 (${vm.streamId})` : "未ペアリング";
-        const movePart = vm.isFlying ? "飛行" : "歩行";
-        elStatusLine.textContent = `${vm.statusJa} | ${streamPart} | ${vm.blocksCount}個 | ${movePart}`;
+        const streamPart = vm.streamId
+          ? t("streamConnected", { streamId: vm.streamId })
+          : t("streamUnpaired");
+        const movePart = vm.isFlying ? t("moveFly") : t("moveWalk");
+        const blocksPart = t("blocksCount", { count: vm.blocksCount });
+        elStatusLine.textContent = `${statusTextForKey(vm.statusKey)} | ${streamPart} | ${blocksPart} | ${movePart}`;
         elCrosshair.classList.toggle("locked", Boolean(vm.pointerLocked));
 
-        const lines = Array.isArray(vm.chatLines) ? vm.chatLines : [];
-        const chatKey = `${lines.length}:${lines[lines.length - 1] ?? ""}`;
-        if (chatKey !== lastChatKey) {
+        const entries = Array.isArray(vm.chatEntries) ? vm.chatEntries : [];
+        const lastSerialized = entries.length ? JSON.stringify(entries[entries.length - 1]) : "";
+        const chatKey = `${currentLocale}:${entries.length}:${lastSerialized}`;
+        if (forceChatRerender || chatKey !== lastChatKey) {
           lastChatKey = chatKey;
           elChatLog.replaceChildren(
-            ...lines.map((line) => {
+            ...entries.map((entry) => {
               const row = document.createElement("div");
               row.className = "chat-line";
-              row.textContent = line;
+              row.textContent = formatChatEntry(entry);
               return row;
             })
           );
           elChatLog.scrollTop = elChatLog.scrollHeight;
         }
+      }
+
+      window.__mcRemoteHudUpdate = (rawJson) => {
+        lastVm = JSON.parse(rawJson);
+        renderHud(lastVm, false);
       };
 
       const showPerfBadge = new URLSearchParams(window.location.search).get("perf") === "1";
@@ -415,10 +785,13 @@
       }
 
       async function boot() {
+        await initI18n();
+        if (elLoadingStatus) elLoadingStatus.textContent = t("loadingChecking");
+
         if (!hasWebGl2()) {
           showBootError(
-            "WebGL2 を利用できません",
-            "このブラウザ環境では WebGL2 が無効または非対応です。Chrome / Edge / Firefox / Safari の最新版、およびブラウザのハードウェアアクセラレーション設定をご確認ください。"
+            t("webgl2UnsupportedTitle"),
+            t("webgl2UnsupportedDetail")
           );
           return;
         }
@@ -428,10 +801,15 @@
         const t0 = performance.now();
         let tFetchEnd = t0;
         try {
-          elLoadingStatus.textContent = "Wasm をダウンロード中...";
+          elLoadingStatus.textContent = t("loadingDownloadingWasm");
           const wasmResp = await fetch("./dist/bevy-app_bg.wasm");
           if (!wasmResp.ok) {
-            throw new Error(`Wasm 取得に失敗しました (${wasmResp.status} ${wasmResp.statusText})`);
+            throw new Error(
+              t("wasmFetchFailed", {
+                status: wasmResp.status,
+                statusText: wasmResp.statusText,
+              })
+            );
           }
 
           if (wasmResp.body && typeof ReadableStream === "function") {
@@ -455,7 +833,7 @@
                   perfState.wasmBytes = loadedBytes;
                   perfState.wasmFetchMs = Math.round(tFetchEnd - t0);
                   elLoadingProgress.removeAttribute("value");
-                  elLoadingStatus.textContent = "WebGL2 描画を初期化しています...";
+                  elLoadingStatus.textContent = t("loadingInitWebgl2");
                   controller.close();
                   return;
                 }
@@ -465,9 +843,13 @@
                   const totalMb = (contentLength / (1024 * 1024)).toFixed(1);
                   const pct = Math.min(100, Math.round((loadedBytes / contentLength) * 100));
                   elLoadingProgress.value = Math.min(loadedBytes, contentLength);
-                  elLoadingStatus.textContent = `Wasm を読み込み中... ${pct}% (${loadedMb} / ${totalMb} MB)`;
+                  elLoadingStatus.textContent = t("loadingProgressPct", {
+                    pct,
+                    loaded: loadedMb,
+                    total: totalMb,
+                  });
                 } else {
-                  elLoadingStatus.textContent = `Wasm を読み込み中... ${loadedMb} MB`;
+                  elLoadingStatus.textContent = t("loadingProgressMb", { loaded: loadedMb });
                 }
                 controller.enqueue(value);
               },
@@ -500,7 +882,7 @@
           if (elLoading) elLoading.remove();
         } catch (err) {
           showBootError(
-            "Bevy Webアプリの読み込みに失敗しました",
+            t("loadFailedTitle"),
             `${err instanceof Error ? err.message : String(err)}`
           );
           console.error(err);

@@ -22,6 +22,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Format check
         run: cargo fmt --all -- --check
+      - name: Web i18n check
+        run: python3 scripts/check-i18n.py
       - name: Unit tests (sync-core)
         run: cargo test --locked -p sync-core
       - name: Clippy (sync-core)
