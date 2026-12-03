@@ -890,4 +890,80 @@ mod tests {
             state.boxes().len()
         );
     }
+
+    #[test]
+    fn unknown_block_ids_render_as_unknown_and_carve_cleanly() {
+        let snap = SnapshotPayload {
+            world_epoch: 5,
+            seq: 1,
+            world_constants: None,
+            regions: vec![SyncRegion {
+                bounds: crate::protocol::SyncBounds {
+                    min: [90, 63, 90],
+                    max: [92, 65, 92],
+                },
+                block: SyncBlock {
+                    block_id: "minecraft:cherry_planks".into(),
+                    state: None,
+                },
+            }],
+            active_stream: None,
+        };
+        let (mut state, _) = WorldState::new_with_initial_terrain();
+        let snap_diff = state.apply_snapshot(&snap);
+        assert!(!snap_diff.added.is_empty());
+        assert_eq!(state.modified_block_count, 27);
+        assert!(
+            state
+                .boxes()
+                .iter()
+                .any(|b| b.block.kind == BlockKind::Unknown
+                    && b.block.block_id == "minecraft:cherry_planks")
+        );
+
+        // Add another unknown block ID via blockDelta, then carve center with air
+        let delta_place = BlockDeltaPayload {
+            world_epoch: 5,
+            seq: 2,
+            stream_id: "s1".into(),
+            bounds: crate::protocol::SyncBounds {
+                min: [94, 63, 94],
+                max: [94, 64, 94],
+            },
+            block: SyncBlock {
+                block_id: "minecraft:copper_bulb".into(),
+                state: None,
+            },
+        };
+        let d1 = state.apply_block_delta(&delta_place);
+        assert_eq!(d1.added.len(), 1);
+        assert_eq!(d1.added[0].block.kind, BlockKind::Unknown);
+        assert_eq!(state.modified_block_count, 29);
+
+        let delta_carve = BlockDeltaPayload {
+            world_epoch: 5,
+            seq: 3,
+            stream_id: "s1".into(),
+            bounds: crate::protocol::SyncBounds {
+                min: [91, 64, 91],
+                max: [91, 64, 91],
+            },
+            block: SyncBlock {
+                block_id: "minecraft:air".into(),
+                state: None,
+            },
+        };
+        let _d2 = state.apply_block_delta(&delta_carve);
+        assert_eq!(state.modified_block_count, 28);
+        assert_boxes_disjoint(&state);
+
+        let hit = state
+            .raycast_solid(
+                Vec3f::new(94.5, 64.5, 99.0),
+                Vec3f::new(0.0, 0.0, -1.0),
+                16.0,
+            )
+            .expect("should hit unknown block");
+        assert_eq!(hit.cell, Int3::new(94, 64, 94));
+    }
 }
