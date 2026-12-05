@@ -185,7 +185,7 @@ mod imp {
 
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
-    use web_sys::{CloseEvent, ErrorEvent, Event, MessageEvent, WebSocket};
+    use web_sys::{CloseEvent, Event, MessageEvent, WebSocket};
 
     use super::{RECONNECT_DELAY_SECS, TransportEvent, TransportStatus};
 
@@ -203,8 +203,13 @@ mod imp {
     enum JsClosure {
         Event(Closure<dyn FnMut(Event)>),
         Message(Closure<dyn FnMut(MessageEvent)>),
-        Error(Closure<dyn FnMut(ErrorEvent)>),
         Close(Closure<dyn FnMut(CloseEvent)>),
+    }
+
+    fn push_ws_event(queue: &RefCell<VecDeque<TransportEvent>>, ev: TransportEvent) {
+        if let Ok(mut q) = queue.try_borrow_mut() {
+            q.push_back(ev);
+        }
     }
 
     impl SyncTransport {
@@ -237,10 +242,15 @@ mod imp {
         }
 
         pub fn poll_events(&mut self, elapsed_secs: f64) -> Vec<TransportEvent> {
-            let mut events = Vec::new();
+            let queued: Vec<TransportEvent> = match self.queue.try_borrow_mut() {
+                Ok(mut q) => q.drain(..).collect(),
+                Err(_) => Vec::new(),
+            };
+
+            let mut events = Vec::with_capacity(queued.len());
             let mut closed_now = false;
 
-            while let Some(ev) = self.queue.borrow_mut().pop_front() {
+            for ev in queued {
                 match &ev {
                     TransportEvent::Opened => {
                         self.status = TransportStatus::Online;
@@ -275,52 +285,46 @@ mod imp {
             let ws = match WebSocket::new(&self.url) {
                 Ok(ws) => ws,
                 Err(err) => {
+                    let msg = format!("WebSocket init failed: {err:?}");
                     self.status = TransportStatus::OfflineReconnecting;
                     self.in_flight = false;
                     self.next_reconnect_at = elapsed_secs + RECONNECT_DELAY_SECS;
-                    self.queue
-                        .borrow_mut()
-                        .push_back(TransportEvent::Closed(format!(
-                            "WebSocket init failed: {err:?}"
-                        )));
+                    push_ws_event(&self.queue, TransportEvent::Closed(msg));
                     return;
                 }
             };
 
             let q_open = Rc::clone(&self.queue);
             let on_open = Closure::<dyn FnMut(Event)>::new(move |_| {
-                q_open.borrow_mut().push_back(TransportEvent::Opened);
+                push_ws_event(&q_open, TransportEvent::Opened);
             });
             ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
 
             let q_msg = Rc::clone(&self.queue);
             let on_msg = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
                 if let Some(text) = e.data().as_string() {
-                    q_msg.borrow_mut().push_back(TransportEvent::Message(text));
+                    push_ws_event(&q_msg, TransportEvent::Message(text));
                 }
             });
             ws.set_onmessage(Some(on_msg.as_ref().unchecked_ref()));
 
             let q_err = Rc::clone(&self.queue);
-            let on_err = Closure::<dyn FnMut(ErrorEvent)>::new(move |e: ErrorEvent| {
-                q_err
-                    .borrow_mut()
-                    .push_back(TransportEvent::Closed(e.message()));
+            let on_err = Closure::<dyn FnMut(Event)>::new(move |_e: Event| {
+                push_ws_event(&q_err, TransportEvent::Closed("WebSocket error".to_owned()));
             });
             ws.set_onerror(Some(on_err.as_ref().unchecked_ref()));
 
             let q_close = Rc::clone(&self.queue);
             let on_close = Closure::<dyn FnMut(CloseEvent)>::new(move |e: CloseEvent| {
-                q_close
-                    .borrow_mut()
-                    .push_back(TransportEvent::Closed(format!("close code {}", e.code())));
+                let reason = format!("close code {}", e.code());
+                push_ws_event(&q_close, TransportEvent::Closed(reason));
             });
             ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
             self._closures = vec![
                 JsClosure::Event(on_open),
                 JsClosure::Message(on_msg),
-                JsClosure::Error(on_err),
+                JsClosure::Event(on_err),
                 JsClosure::Close(on_close),
             ];
             self.socket = Some(ws);
