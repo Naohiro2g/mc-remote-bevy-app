@@ -61,11 +61,14 @@ http://127.0.0.1:8081/?ws=ws%3A%2F%2F127.0.0.1%3A5080%2Fws%2Fsync
 
 ※ `viewerId` は `localStorage` の `mc_remote_bevy_viewer_id_v1` に保存されるため、`Unity Webアプリ`（`mc_remote_unity_viewer_id_v1`）と同一ブラウザ上で競合しません。
 
-### 接続先の既定値（`app-config.json`）と性能計測（`?perf=1`）
+### 接続先の既定値（`app-config.json`）、性能計測（`?perf=1`）、Web UI 多言語切替（`?lang=`）
 
 - **接続先の優先順位**: `?ws=` クエリパラメータ > `./app-config.json` の `defaultWsUrl` > 開いたページの `<ws|wss>://<host>/ws/sync`
   - 配信環境に合わせて `web/app-config.json`（例: `{ "defaultWsUrl": "wss://unity-app.mc-remote.com/ws/sync" }`）を配置すると、`?ws=` 無しの URL でも別ホストの `/ws/sync` を既定接続先として利用できます（任意。404 の場合は従来通り同ホスト `/ws/sync` を使用）。
 - **性能計測表示**: URL に `?perf=1` を付けると右上に `FPS / frame ms / box entities / blocks / load time` バッジが表示され、ブラウザの DevTools コンソールから `window.__mcRemotePerf` でも直近のロード時間・フレーム計測値を参照できます。
+- **Web UI 多言語切替（13言語）**: 右上 HUD の言語ドロップダウン（`web/i18n/` 配下の `ja`, `ja-Hira`, `en`, `it`, `es`, `fr`, `de`, `nl`, `sv`, `pt-BR`, `hi`, `zh-TW`, `zh-CN`）からリロード無しで即時切替できます。
+  - **決定の優先順位**: `?lang=` クエリパラメータ（例: `?lang=hi`） > `localStorage` の `mc_remote_bevy_lang_v1` > ブラウザ言語設定（`navigator.languages` / `navigator.language`） > 既定値（`en`）。
+  - 翻訳キーの整合性は `python3 scripts/check-i18n.py` で検証でき、公開アーカイブ（`bevy-app-web.zip`）には `i18n/*.json` が同梱されます（Native 開発窓は従来通り ASCII 英語表示です）。
 
 ## 4. `Unity Webアプリ` と意図的に分けた箇所と理由（Slice 0〜2, 5）
 

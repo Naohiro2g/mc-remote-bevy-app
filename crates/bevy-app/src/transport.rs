@@ -8,14 +8,15 @@ pub enum TransportStatus {
 }
 
 impl TransportStatus {
-    pub fn label_ja(self) -> &'static str {
+    pub fn key(self) -> &'static str {
         match self {
-            Self::Connecting => "同期サーバーへ接続中...",
-            Self::Online => "オンライン（自動同期中）",
-            Self::OfflineReconnecting => "オフライン（自動再接続待ち）",
+            Self::Connecting => "connecting",
+            Self::Online => "online",
+            Self::OfflineReconnecting => "offline",
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn label_en(self) -> &'static str {
         match self {
             Self::Connecting => "Connecting...",

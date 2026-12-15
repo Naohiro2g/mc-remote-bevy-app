@@ -4,18 +4,18 @@ use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;
 use sync_core::coords::{
-    Int3, PLOT_COUNT, box_center_and_size, compass_azimuth_deg, compass_dir_index,
-    compass_label_en, compass_label_ja, floor_cell, normalize_bounds, plot_origin, relative_cell,
+    Int3, PLOT_COUNT, box_center_and_size, compass_azimuth_deg, compass_dir_index, floor_cell,
+    normalize_bounds, plot_origin, relative_cell,
 };
 use sync_core::protocol::{
-    ClientMessage, ServerMessage, format_pair_result_ja, parse_server_message,
-    sanitize_chat_message,
+    ClientMessage, ServerMessage, parse_server_message, sanitize_chat_message,
 };
 use sync_core::world::{BlockKind, BoxId, WorldBox, WorldDiff, WorldState};
 
 use crate::config::AppConfig;
 use crate::hud_bridge::{
-    HudAction, HudViewModel, PerfViewModel, drain_hud_actions, push_hud_state, push_perf_stats,
+    ChatEntry, HudAction, HudViewModel, PerfViewModel, drain_hud_actions, push_hud_state,
+    push_perf_stats,
 };
 use crate::mesh::{BoxMeshCache, build_repeated_cuboid_mesh};
 use crate::palette::BlockPalette;
@@ -35,17 +35,17 @@ pub struct WorldRenderState {
 
 #[derive(Resource)]
 pub struct ChatState {
-    pub lines: VecDeque<String>,
+    pub entries: VecDeque<ChatEntry>,
     pub pending_native_submits: Vec<String>,
     pub has_logged_disconnect: bool,
 }
 
 impl Default for ChatState {
     fn default() -> Self {
-        let mut lines = VecDeque::with_capacity(MAX_CHAT_LOG_LINES);
-        lines.push_back("ようこそ！Bevy Webアプリ（.NET箱庭 参加アプリ）".to_owned());
+        let mut entries = VecDeque::with_capacity(MAX_CHAT_LOG_LINES);
+        entries.push_back(ChatEntry::Welcome);
         Self {
-            lines,
+            entries,
             pending_native_submits: Vec::new(),
             has_logged_disconnect: false,
         }
@@ -53,10 +53,10 @@ impl Default for ChatState {
 }
 
 impl ChatState {
-    pub fn push_line(&mut self, line: impl Into<String>) {
-        self.lines.push_back(line.into());
-        while self.lines.len() > MAX_CHAT_LOG_LINES {
-            self.lines.pop_front();
+    pub fn push_entry(&mut self, entry: ChatEntry) {
+        self.entries.push_back(entry);
+        while self.entries.len() > MAX_CHAT_LOG_LINES {
+            self.entries.pop_front();
         }
     }
 }
@@ -214,15 +214,10 @@ pub fn sync_world_system(
                 warn!("/ws/sync disconnected: {reason}");
                 if !chat_state.has_logged_disconnect {
                     chat_state.has_logged_disconnect = true;
-                    let detail = if reason.trim().is_empty() {
-                        "接続エラー"
-                    } else {
-                        reason.trim()
-                    };
-                    chat_state.push_line(format!(
-                        "[同期] 接続できませんでした ({}): {detail}",
-                        config.base_ws_url
-                    ));
+                    chat_state.push_entry(ChatEntry::SyncConnectFailed {
+                        url: config.base_ws_url.clone(),
+                        reason: reason.trim().to_owned(),
+                    });
                 }
             }
             TransportEvent::Message(raw) => match parse_server_message(&raw) {
@@ -238,9 +233,7 @@ pub fn sync_world_system(
                         &mut meshes,
                         &palette,
                     );
-                    chat_state.push_line(format!(
-                        "[同期] ワールドを再同期しました ({region_count}領域)"
-                    ));
+                    chat_state.push_entry(ChatEntry::WorldResynced { region_count });
                 }
                 Ok(ServerMessage::BlockDelta(delta)) => {
                     let diff = render_state.world.apply_block_delta(&delta);
@@ -268,11 +261,14 @@ pub fn sync_world_system(
                 }
                 Ok(ServerMessage::Chat(chat)) => {
                     let tag = if chat.stream_id.is_empty() {
-                        "chat"
+                        "chat".to_owned()
                     } else {
-                        &chat.stream_id
+                        chat.stream_id
                     };
-                    chat_state.push_line(format!("[{tag}] {}", chat.message));
+                    chat_state.push_entry(ChatEntry::Chat {
+                        tag,
+                        message: chat.message,
+                    });
                 }
                 Ok(ServerMessage::StreamUpdated(updated)) => {
                     let prev_origin = render_state.world.active_stream.as_ref().map(|s| s.origin);
@@ -289,10 +285,11 @@ pub fn sync_world_system(
                     if let Some(origin) = next_origin
                         && (prev_origin != Some(origin) || prev_stream != next_stream)
                     {
-                        chat_state.push_line(format!(
-                            "[ペアリング] 原点を ({}, {}, {}) へ同期しました",
-                            origin[0], origin[1], origin[2]
-                        ));
+                        chat_state.push_entry(ChatEntry::OriginSynced {
+                            x: origin[0],
+                            y: origin[1],
+                            z: origin[2],
+                        });
                     }
                 }
                 Ok(ServerMessage::PairResult(res)) => {
@@ -300,8 +297,15 @@ pub fn sync_world_system(
                         render_state
                             .world
                             .apply_stream_updated(res.active_stream.clone());
+                        chat_state.push_entry(ChatEntry::PairApproved {
+                            pair_code: res.pair_code,
+                        });
+                    } else {
+                        chat_state.push_entry(ChatEntry::PairFailed {
+                            reason: res.reason,
+                            remaining_attempts: res.remaining_attempts,
+                        });
                     }
-                    chat_state.push_line(format_pair_result_ja(&res));
                 }
                 Ok(ServerMessage::PlayerPose(pose)) => {
                     walker.pose_sync.on_remote_pose(pose.pose_seq);
@@ -388,11 +392,11 @@ fn submit_chat_or_pair(
             let _ = transport.send_text(&json);
         }
     } else {
-        chat_state.push_line(format!("[ローカル] {text}"));
+        chat_state.push_entry(ChatEntry::LocalChat {
+            message: text.clone(),
+        });
         if text.to_ascii_lowercase().starts_with("/mcremote pair") {
-            chat_state.push_line(
-                "[ペアリング] 同期サーバーに接続すると /mcremote pair を承認できます".to_owned(),
-            );
+            chat_state.push_entry(ChatEntry::PairRequiresOnline);
         }
     }
 }
@@ -514,11 +518,9 @@ pub fn update_hud_system(
         target_mode: walker.hud_target_mode,
         abs_text,
         rel_text,
-        dir_label_ja: compass_label_ja(dir_idx),
-        dir_label_en: compass_label_en(dir_idx),
+        dir_index: dir_idx,
         azimuth_deg,
-        status_ja: status.label_ja(),
-        status_en: status.label_en(),
+        status_key: status.key(),
         connected: status == TransportStatus::Online,
         stream_id,
         world_epoch: render_state.world.world_epoch,
@@ -529,7 +531,7 @@ pub fn update_hud_system(
         highlight_enabled: highlight.enabled,
         pointer_locked: walker.pointer_locked,
         has_last_placed_cell: render_state.world.last_placed_cell.is_some(),
-        chat_lines: chat_state.lines.iter().cloned().collect(),
+        chat_entries: chat_state.entries.iter().cloned().collect(),
     };
 
     #[cfg(not(target_arch = "wasm32"))]

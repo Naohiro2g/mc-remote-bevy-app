@@ -73,6 +73,10 @@ def collect_allowlist_files(root_dir: Path, web_dir: Path) -> list[tuple[str, Pa
         ("index.html", web_dir / "index.html"),
         ("style.css", web_dir / "style.css"),
     ]
+    i18n_dir = web_dir / "i18n"
+    for path in sorted(i18n_dir.glob("*.json")):
+        if path.is_file():
+            items.append((f"i18n/{path.name}", path))
     return sorted(items, key=lambda pair: pair[0])
 
 
@@ -192,6 +196,10 @@ def verify_package(out_dir: Path) -> None:
         raise ValueError("archive size or sha256 does not match manifest")
 
     expected_assets = {entry["path"]: entry for entry in manifest["assets"]}
+    required_i18n = {"i18n/index.json", "i18n/ja.json", "i18n/en.json"}
+    missing_i18n = sorted(required_i18n - set(expected_assets.keys()))
+    if missing_i18n:
+        raise ValueError(f"missing required i18n assets in archive: {missing_i18n}")
     with zipfile.ZipFile(archive_path, mode="r") as zf:
         names = zf.namelist()
         if sorted(names) != sorted(expected_assets.keys()):

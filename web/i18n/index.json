@@ -1,0 +1,18 @@
+{
+  "defaultLocale": "en",
+  "locales": [
+    { "code": "ja", "nativeName": "日本語" },
+    { "code": "ja-Hira", "nativeName": "にほんご" },
+    { "code": "en", "nativeName": "English" },
+    { "code": "it", "nativeName": "Italiano" },
+    { "code": "es", "nativeName": "Español" },
+    { "code": "fr", "nativeName": "Français" },
+    { "code": "de", "nativeName": "Deutsch" },
+    { "code": "nl", "nativeName": "Nederlands" },
+    { "code": "sv", "nativeName": "Svenska" },
+    { "code": "pt-BR", "nativeName": "Português (BR)" },
+    { "code": "hi", "nativeName": "हिन्दी" },
+    { "code": "zh-TW", "nativeName": "繁體中文" },
+    { "code": "zh-CN", "nativeName": "简体中文" }
+  ]
+}
