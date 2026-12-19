@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "配对码格式不正确 (NNN-NNN)。",
   "pairReasonInvalidCode": "配对码无效。",
   "pairReasonNotFound": "未找到匹配的配对码。",
-  "pairReasonDefault": "无法批准配对。"
+  "pairReasonDefault": "无法批准配对。",
+  "btnTouchOn": "触控:开",
+  "btnTouchOff": "触控:关",
+  "touchMoveForward": "前进",
+  "touchMoveBack": "后退",
+  "touchMoveLeft": "向左移动",
+  "touchMoveRight": "向右移动",
+  "touchJumpUp": "跳跃 / 上升",
+  "touchDescend": "下降",
+  "touchFly": "飞行",
+  "timeSliderAria": "时间 (0-23999)",
+  "timePauseAria": "暂停时间流动",
+  "timePlayAria": "恢复时间流动",
+  "timeMorning": "早晨",
+  "timeNoon": "正午",
+  "timeSunset": "黄昏",
+  "timeNight": "夜晚"
 }

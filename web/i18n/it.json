@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Formato del codice non valido (NNN-NNN).",
   "pairReasonInvalidCode": "Codice di abbinamento non valido.",
   "pairReasonNotFound": "Nessun codice di abbinamento corrispondente trovato.",
-  "pairReasonDefault": "Impossibile approvare l'abbinamento."
+  "pairReasonDefault": "Impossibile approvare l'abbinamento.",
+  "btnTouchOn": "Touch: ON",
+  "btnTouchOff": "Touch: OFF",
+  "touchMoveForward": "Avanti",
+  "touchMoveBack": "Indietro",
+  "touchMoveLeft": "Sinistra",
+  "touchMoveRight": "Destra",
+  "touchJumpUp": "Salta / Sali",
+  "touchDescend": "Scendi",
+  "touchFly": "Vola",
+  "timeSliderAria": "Ora del giorno (0-23999)",
+  "timePauseAria": "Metti in pausa il tempo",
+  "timePlayAria": "Riprendi il tempo",
+  "timeMorning": "Mattina",
+  "timeNoon": "Mezzogiorno",
+  "timeSunset": "Tramonto",
+  "timeNight": "Notte"
 }

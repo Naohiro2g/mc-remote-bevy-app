@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "कोड का प्रारूप अमान्य है (NNN-NNN)।",
   "pairReasonInvalidCode": "अमान्य पेयरिंग कोड।",
   "pairReasonNotFound": "मिलता-जुलता पेयरिंग कोड नहीं मिला।",
-  "pairReasonDefault": "पेयरिंग स्वीकृत नहीं की जा सकी।"
+  "pairReasonDefault": "पेयरिंग स्वीकृत नहीं की जा सकी।",
+  "btnTouchOn": "टच: चालू",
+  "btnTouchOff": "टच: बंद",
+  "touchMoveForward": "आगे बढ़ें",
+  "touchMoveBack": "पीछे जाएं",
+  "touchMoveLeft": "बाएं जाएं",
+  "touchMoveRight": "दाएं जाएं",
+  "touchJumpUp": "कूदें / ऊपर जाएं",
+  "touchDescend": "नीचे आएं",
+  "touchFly": "उड़ें",
+  "timeSliderAria": "दिन का समय (0-23999)",
+  "timePauseAria": "समय चक्र रोकें",
+  "timePlayAria": "समय चक्र चलाएं",
+  "timeMorning": "सुबह",
+  "timeNoon": "दोपहर",
+  "timeSunset": "शाम",
+  "timeNight": "रात"
 }

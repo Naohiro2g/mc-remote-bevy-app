@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Formato de código inválido (NNN-NNN).",
   "pairReasonInvalidCode": "Código de pareamento inválido.",
   "pairReasonNotFound": "Nenhum código de pareamento correspondente foi encontrado.",
-  "pairReasonDefault": "Não foi possível aprovar o pareamento."
+  "pairReasonDefault": "Não foi possível aprovar o pareamento.",
+  "btnTouchOn": "Toque: ON",
+  "btnTouchOff": "Toque: OFF",
+  "touchMoveForward": "Avançar",
+  "touchMoveBack": "Recuar",
+  "touchMoveLeft": "Mover à esquerda",
+  "touchMoveRight": "Mover à direita",
+  "touchJumpUp": "Pular / Subir",
+  "touchDescend": "Descer",
+  "touchFly": "Voar",
+  "timeSliderAria": "Hora do dia (0-23999)",
+  "timePauseAria": "Pausar passagem do tempo",
+  "timePlayAria": "Retomar passagem do tempo",
+  "timeMorning": "Manhã",
+  "timeNoon": "Meio-dia",
+  "timeSunset": "Entardecer",
+  "timeNight": "Noite"
 }

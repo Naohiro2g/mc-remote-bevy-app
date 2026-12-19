@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Ongeldig codeformaat (NNN-NNN).",
   "pairReasonInvalidCode": "Ongeldige koppelcode.",
   "pairReasonNotFound": "Geen overeenkomende koppelcode gevonden.",
-  "pairReasonDefault": "Koppeling kon niet worden goedgekeurd."
+  "pairReasonDefault": "Koppeling kon niet worden goedgekeurd.",
+  "btnTouchOn": "Touch: AAN",
+  "btnTouchOff": "Touch: UIT",
+  "touchMoveForward": "Vooruit",
+  "touchMoveBack": "Achteruit",
+  "touchMoveLeft": "Naar links",
+  "touchMoveRight": "Naar rechts",
+  "touchJumpUp": "Springen / Omhoog",
+  "touchDescend": "Omlaag",
+  "touchFly": "Vliegen",
+  "timeSliderAria": "Tijd van de dag (0-23999)",
+  "timePauseAria": "Tijdcyclus pauzeren",
+  "timePlayAria": "Tijdcyclus hervatten",
+  "timeMorning": "Ochtend",
+  "timeNoon": "Middag",
+  "timeSunset": "Avond",
+  "timeNight": "Nacht"
 }

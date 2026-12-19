@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Ungültiges Codeformat (NNN-NNN).",
   "pairReasonInvalidCode": "Ungültiger Kopplungscode.",
   "pairReasonNotFound": "Kein passender Kopplungscode gefunden.",
-  "pairReasonDefault": "Kopplung konnte nicht bestätigt werden."
+  "pairReasonDefault": "Kopplung konnte nicht bestätigt werden.",
+  "btnTouchOn": "Touch: EIN",
+  "btnTouchOff": "Touch: AUS",
+  "touchMoveForward": "Vorwärts",
+  "touchMoveBack": "Rückwärts",
+  "touchMoveLeft": "Nach links",
+  "touchMoveRight": "Nach rechts",
+  "touchJumpUp": "Springen / Hoch",
+  "touchDescend": "Hinabsteigen",
+  "touchFly": "Fliegen",
+  "timeSliderAria": "Tageszeit (0–23999)",
+  "timePauseAria": "Zeitverlauf pausieren",
+  "timePlayAria": "Zeitverlauf fortsetzen",
+  "timeMorning": "Morgen",
+  "timeNoon": "Mittag",
+  "timeSunset": "Abend",
+  "timeNight": "Nacht"
 }
