@@ -14,7 +14,7 @@ from pathlib import Path
 
 ARCHIVE_NAME = "bevy-app-web.zip"
 MANIFEST_NAME = "bevy-app-web.manifest.json"
-DISPLAY_SYNC_CONTRACT_COMMIT = "6ce475ef64155268037c8e13f063b7151aac6134"
+DISPLAY_SYNC_CONTRACT_COMMIT = "854af789698578d3be1934d8c8c85ddbf5efc728"
 FORBIDDEN_ARCHIVE_NAMES = {"app-config.json"}
 FORBIDDEN_ARCHIVE_SUFFIXES = (".gz", ".br", ".zst")
 ZIP_FIXED_DATETIME = (1980, 1, 1, 0, 0, 0)

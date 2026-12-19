@@ -2,16 +2,22 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const MIN_X: i32 = -200;
-pub const MAX_X: i32 = 199;
-pub const MIN_Z: i32 = -200;
-pub const MAX_Z: i32 = 199;
+pub const MIN_X: i32 = -400;
+pub const MAX_X: i32 = 399;
+pub const MIN_Z: i32 = -400;
+pub const MAX_Z: i32 = 399;
 pub const Y_MIN: i32 = -64;
 pub const Y_MAX: i32 = 319;
 pub const Y_SEA: i32 = 62;
 pub const Y_GROUND: i32 = 63;
 
-pub const PLOT_COUNT: usize = 9;
+pub const PLAYER_MIN_XZ: f32 = -399.7;
+pub const PLAYER_MAX_XZ: f32 = 399.7;
+pub const RESPAWN_VOID_Y: f32 = -100.0;
+
+pub const PLOT_GRID_SIZE: usize = 5;
+pub const PLOT_COUNT: usize = PLOT_GRID_SIZE * PLOT_GRID_SIZE;
+pub const DEFAULT_INTRO_PLOT_INDEX: usize = 18;
 pub const PLOT_GRASS_HALF: i32 = 48;
 
 pub const DEFAULT_SPAWN_FEET: Vec3f = Vec3f {
@@ -73,13 +79,13 @@ impl Vec3f {
     }
 }
 
-/// Returns the `(x, 0, z)` origin of plot `index` (`0..9`).
+/// Returns the `(x, 0, z)` origin of plot `index` (`0..25`).
 pub fn plot_origin(index: usize) -> Option<Int3> {
     if index >= PLOT_COUNT {
         return None;
     }
-    let col = (index % 3) as i32 - 1;
-    let row = (index / 3) as i32 - 1;
+    let col = (index % PLOT_GRID_SIZE) as i32 - 2;
+    let row = (index / PLOT_GRID_SIZE) as i32 - 2;
     Some(Int3::new(col * 100, 0, row * 100))
 }
 
@@ -353,10 +359,11 @@ mod tests {
 
     #[test]
     fn plot_origins_and_box_center_size_match_spec() {
-        assert_eq!(plot_origin(0), Some(Int3::new(-100, 0, -100)));
-        assert_eq!(plot_origin(4), Some(Int3::new(0, 0, 0)));
-        assert_eq!(plot_origin(8), Some(Int3::new(100, 0, 100)));
-        assert_eq!(plot_origin(9), None);
+        assert_eq!(plot_origin(0), Some(Int3::new(-200, 0, -200)));
+        assert_eq!(plot_origin(12), Some(Int3::new(0, 0, 0)));
+        assert_eq!(plot_origin(18), Some(Int3::new(100, 0, 100)));
+        assert_eq!(plot_origin(24), Some(Int3::new(200, 0, 200)));
+        assert_eq!(plot_origin(25), None);
 
         let (center, size) = box_center_and_size(Int3::new(100, 62, 100), Int3::new(100, 62, 100));
         assert_eq!(center, Vec3f::new(100.5, 62.5, 100.5));

@@ -158,7 +158,9 @@ pub fn walker_input_and_move_system(
                 if let Some(cell) = render_state.world.last_placed_cell {
                     walker.state.warp_near_cell(cell);
                 } else {
-                    walker.state.warp_to_plot(8);
+                    walker
+                        .state
+                        .warp_to_plot(sync_core::coords::DEFAULT_INTRO_PLOT_INDEX);
                 }
             }
             if keys.just_pressed(KeyCode::KeyV) {

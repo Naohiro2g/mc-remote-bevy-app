@@ -203,6 +203,7 @@ pub fn sync_world_system(
     mut meshes: ResMut<Assets<Mesh>>,
     palette: Res<BlockPalette>,
 ) {
+    let mut pending_chunk_flush = false;
     for ev in transport.poll_events(time.elapsed_secs_f64()) {
         match ev {
             TransportEvent::Opened => {
@@ -223,6 +224,7 @@ pub fn sync_world_system(
             TransportEvent::Message(raw) => match parse_server_message(&raw) {
                 Ok(ServerMessage::Snapshot(snapshot)) => {
                     render_state.has_online_snapshot = true;
+                    pending_chunk_flush = false;
                     let region_count = snapshot.regions.len();
                     let diff = render_state.world.apply_snapshot(&snapshot);
                     apply_world_diff(
@@ -236,15 +238,8 @@ pub fn sync_world_system(
                     chat_state.push_entry(ChatEntry::WorldResynced { region_count });
                 }
                 Ok(ServerMessage::BlockDelta(delta)) => {
-                    let diff = render_state.world.apply_block_delta(&delta);
-                    apply_world_diff(
-                        &mut commands,
-                        &mut render_state.entities,
-                        &diff,
-                        &mut mesh_cache,
-                        &mut meshes,
-                        &palette,
-                    );
+                    render_state.world.apply_block_delta_deferred(&delta);
+                    pending_chunk_flush = true;
                     if highlight.enabled && delta.block.block_id != "minecraft:air" {
                         let (min, max) = normalize_bounds(
                             Int3::from_array(delta.bounds.min),
@@ -325,6 +320,18 @@ pub fn sync_world_system(
         }
     }
 
+    if pending_chunk_flush {
+        let diff = render_state.world.flush_dirty_chunks();
+        apply_world_diff(
+            &mut commands,
+            &mut render_state.entities,
+            &diff,
+            &mut mesh_cache,
+            &mut meshes,
+            &palette,
+        );
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     if !walker.is_typing_chat && keys.just_pressed(KeyCode::KeyH) {
         toggle_highlight(&mut highlight, &mut highlight_query);
@@ -355,7 +362,9 @@ pub fn sync_world_system(
                 if let Some(cell) = render_state.world.last_placed_cell {
                     walker.state.warp_near_cell(cell);
                 } else {
-                    walker.state.warp_to_plot(8);
+                    walker
+                        .state
+                        .warp_to_plot(sync_core::coords::DEFAULT_INTRO_PLOT_INDEX);
                 }
             }
             HudAction::ResetPose => {

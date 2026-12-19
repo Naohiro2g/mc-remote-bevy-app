@@ -1,8 +1,9 @@
 //! First-person walker physics, flight toggle, plot warps, and out-of-bounds reset.
 
 use crate::coords::{
-    DEFAULT_SPAWN_FEET, DEFAULT_SPAWN_PITCH_DEG, DEFAULT_SPAWN_YAW_DEG, EYE_HEIGHT, Int3, Vec3f,
-    look_at_mc_yaw_pitch, mc_horizontal_basis, normalize_mc_yaw, plot_origin,
+    DEFAULT_SPAWN_FEET, DEFAULT_SPAWN_PITCH_DEG, DEFAULT_SPAWN_YAW_DEG, EYE_HEIGHT, Int3,
+    PLAYER_MAX_XZ, PLAYER_MIN_XZ, RESPAWN_VOID_Y, Vec3f, look_at_mc_yaw_pitch, mc_horizontal_basis,
+    normalize_mc_yaw, plot_origin,
 };
 use crate::world::WorldState;
 
@@ -120,10 +121,12 @@ impl WalkerState {
     }
 
     pub fn warp_near_cell(&mut self, cell: Int3) {
+        let min_warp = PLAYER_MIN_XZ + 1.0;
+        let max_warp = PLAYER_MAX_XZ - 1.0;
         let target_feet = Vec3f::new(
-            (cell.x as f32 + 0.5).clamp(-198.0, 198.0),
+            (cell.x as f32 + 0.5).clamp(min_warp, max_warp),
             63.04_f32.max(cell.y as f32 + 1.04),
-            (cell.z as f32 + 8.5).clamp(-198.0, 198.0),
+            (cell.z as f32 + 8.5).clamp(min_warp, max_warp),
         );
         let look_target = Vec3f::new(
             cell.x as f32 + 0.5,
@@ -235,7 +238,10 @@ impl WalkerState {
             }
         }
 
-        if self.feet.y < -70.0 || self.feet.x.abs() > 205.0 || self.feet.z.abs() > 205.0 {
+        self.feet.x = self.feet.x.clamp(PLAYER_MIN_XZ, PLAYER_MAX_XZ);
+        self.feet.z = self.feet.z.clamp(PLAYER_MIN_XZ, PLAYER_MAX_XZ);
+
+        if self.feet.y <= RESPAWN_VOID_Y {
             self.reset_pose();
         }
     }
@@ -404,12 +410,19 @@ mod tests {
         assert!((walker.mc_yaw - (-160.0)).abs() < 1e-4);
         assert!((walker.mc_pitch - 12.0).abs() < 1e-4);
 
-        walker.warp_to_plot(4);
+        walker.warp_to_plot(12);
         assert!(walker.is_flying);
         assert!((walker.feet.x - 5.5).abs() < 1e-4);
 
-        walker.feet.x = 300.0;
+        // Perimeter wall clamps XZ without resetting pose.
+        walker.feet.x = 500.0;
         walker.step(&world, WalkerInput::default(), 0.016, 5.0);
+        assert!((walker.feet.x - PLAYER_MAX_XZ).abs() < 1e-4);
+        assert!(walker.is_flying);
+
+        // Void fall (feet.y <= RESPAWN_VOID_Y) resets pose.
+        walker.feet.y = RESPAWN_VOID_Y;
+        walker.step(&world, WalkerInput::default(), 0.016, 5.1);
         assert_eq!(walker.feet, DEFAULT_SPAWN_FEET);
         assert!(!walker.is_flying);
     }
