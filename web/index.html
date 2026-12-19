@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>マイクラリモコン Bevy Webアプリ</title>
+    <title>mc-remote Bevy Webアプリ</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -27,7 +27,7 @@
         <section id="hud-top" class="hud-panel">
           <div class="hud-row">
             <div class="hud-coords">
-              <span id="hud-mode-tag" class="mode-feet">[脚]</span>
+              <span id="hud-mode-tag" class="mode-feet">脚 L</span>
               <span id="hud-abs" class="coord-abs">100 63 114</span>
               <span class="coord-sep">/</span>
               <span id="hud-rel" class="coord-rel">[ - - - ]</span>
@@ -37,7 +37,10 @@
               </span>
             </div>
             <div class="hud-actions">
-              <select id="lang-select" aria-label="Language"></select>
+              <label class="lang-picker" for="lang-select">
+                <span aria-hidden="true">🌐</span><span>Language</span>
+                <select id="lang-select" aria-label="Language"></select>
+              </label>
               <button id="btn-target" type="button">脚 (Q×2)</button>
               <button id="btn-speed" type="button">速度×1</button>
               <button id="btn-collapse" type="button">たたむ</button>
@@ -82,17 +85,36 @@
             <button type="button" data-plot="6">区画6</button>
             <button type="button" data-plot="7">区画7</button>
             <button type="button" data-plot="8">区画8</button>
+            <button type="button" data-plot="9">区画9</button>
+            <button type="button" data-plot="10">区画10</button>
+            <button type="button" data-plot="11">区画11</button>
+            <button type="button" data-plot="12">区画12</button>
+            <button type="button" data-plot="13">区画13</button>
+            <button type="button" data-plot="14">区画14</button>
+            <button type="button" data-plot="15">区画15</button>
+            <button type="button" data-plot="16">区画16</button>
+            <button type="button" data-plot="17">区画17</button>
+            <button type="button" data-plot="18">区画18</button>
+            <button type="button" data-plot="19">区画19</button>
+            <button type="button" data-plot="20">区画20</button>
+            <button type="button" data-plot="21">区画21</button>
+            <button type="button" data-plot="22">区画22</button>
+            <button type="button" data-plot="23">区画23</button>
+            <button type="button" data-plot="24">区画24</button>
           </div>
           <div class="hud-row utility-row">
             <button id="btn-last-block" type="button" class="grow-btn">直前のブロックへ</button>
             <button id="btn-highlight" type="button">発光:ON</button>
           </div>
-          <div class="key-hints">
-            <div id="hint-look">視線: 画面クリックで開始 (Escで解除)</div>
-            <div id="hint-move">移動: WASD/矢印 / ジャンプ: Space / 初期位置: R</div>
-            <div id="hint-fly">飛行: Space×2 (上昇:Space 下降:Shift) 解除: Shift×2</div>
-            <div id="hint-chat-toggle">会話: T または / | 座標切替(脚⇔照準): Q×2</div>
-          </div>
+          <details id="key-hints-details" class="key-hints-details">
+            <summary id="hint-summary">操作ガイド</summary>
+            <div class="key-hints">
+              <div id="hint-look">視線: 画面クリックで開始 (Escで解除)</div>
+              <div id="hint-move">移動: WASD/矢印 / ジャンプ: Space / 初期位置: R</div>
+              <div id="hint-fly">飛行: Space×2 (上昇:Space 下降:Shift) 解除: Shift×2</div>
+              <div id="hint-chat-toggle">会話: T または / | 座標切替(脚⇔照準): Q×2</div>
+            </div>
+          </details>
         </section>
       </div>
     </main>
@@ -111,13 +133,13 @@
         { code: "de", nativeName: "Deutsch" },
         { code: "nl", nativeName: "Nederlands" },
         { code: "sv", nativeName: "Svenska" },
-        { code: "pt-BR", nativeName: "Português (BR)" },
+        { code: "pt-BR", nativeName: "Português (Brasil)" },
         { code: "hi", nativeName: "हिन्दी" },
         { code: "zh-TW", nativeName: "繁體中文" },
         { code: "zh-CN", nativeName: "简体中文" },
       ];
       const FALLBACK_EN = {
-        pageTitle: "McRemote Bevy Web App",
+        pageTitle: "mc-remote Bevy Web App",
         loadingTitle: "Starting Bevy Web App...",
         loadingChecking: "Checking WebGL2 and configuration...",
         loadingDownloadingWasm: "Downloading Wasm...",
@@ -131,9 +153,9 @@
         loadFailedTitle: "Failed to load Bevy Web App",
         wasmFetchFailed: "Failed to fetch Wasm ({status} {statusText})",
         langLabel: "Language",
-        modeFeet: "Feet",
-        modeTarget: "Target",
-        btnTargetFeet: "Feet (Q×2)",
+        modeFeet: "Legs L",
+        modeTarget: "Target +",
+        btnTargetFeet: "Legs (Q×2)",
         btnTargetAim: "Target (Q×2)",
         btnSpeed1: "Speed ×1",
         btnSpeed2: "Speed ×2",
@@ -167,10 +189,11 @@
         btnLastBlock: "Go to Last Block",
         btnHighlightOn: "Highlight: ON",
         btnHighlightOff: "Highlight: OFF",
+        hintSummary: "Controls",
         hintLook: "Look: Click canvas to start (Esc to unlock)",
         hintMove: "Move: WASD/Arrows / Jump: Space / Reset: R",
         hintFly: "Fly: Space×2 (Up: Space, Down: Shift) Land: Shift×2",
-        hintChatToggle: "Chat: T or / | Mode (Feet⇔Target): Q×2",
+        hintChatToggle: "Chat: T or / | Mode (Legs⇔Target): Q×2",
         chatWelcome: "Welcome! Bevy Web App (.NET Sandbox viewer)",
         chatSyncConnectFailed: "[Sync] Connection failed ({url}): {detail}",
         chatSyncConnectErrorDefault: "Connection error",
@@ -225,6 +248,8 @@
       const elChatLog = document.getElementById("chat-log");
       const elChatInput = document.getElementById("chat-input");
       const elPlotGrid = document.getElementById("plot-grid");
+      const elHintDetails = document.getElementById("key-hints-details");
+      const elHintSummary = document.getElementById("hint-summary");
       const elHintLook = document.getElementById("hint-look");
       const elHintMove = document.getElementById("hint-move");
       const elHintFly = document.getElementById("hint-fly");
@@ -349,19 +374,22 @@
         if (elPlotGrid) elPlotGrid.setAttribute("aria-label", t("plotGridAria"));
         for (const btn of elHudRight.querySelectorAll("button[data-plot]")) {
           const index = btn.getAttribute("data-plot") || "0";
-          btn.textContent = t("plotLabel", { index });
+          const label = t("plotLabel", { index });
+          btn.textContent = label;
+          btn.title = label;
         }
         btnResync.textContent = t("btnResync");
         btnFullscreen.textContent = t("btnFullscreen");
         btnReset.textContent = t("btnReset");
         btnCollapse.textContent = hudCollapsed ? t("btnExpand") : t("btnCollapse");
         btnLastBlock.textContent = t("btnLastBlock");
+        if (elHintSummary) elHintSummary.textContent = t("hintSummary");
         if (elHintLook) elHintLook.textContent = t("hintLook");
         if (elHintMove) elHintMove.textContent = t("hintMove");
         if (elHintFly) elHintFly.textContent = t("hintFly");
         if (elHintChatToggle) elHintChatToggle.textContent = t("hintChatToggle");
         if (!lastVm) {
-          elModeTag.textContent = `[${t("modeFeet")}]`;
+          elModeTag.textContent = t("modeFeet");
           elDir.textContent = t("compass0");
           btnTarget.textContent = t("btnTargetFeet");
           btnSpeed.textContent = t("btnSpeed1");
@@ -597,6 +625,13 @@
         } catch (_) {}
       });
 
+      if (elHintDetails) {
+        elHintDetails.addEventListener("toggle", () => {
+          if (elHintSummary) elHintSummary.blur();
+          elCanvas.focus();
+        });
+      }
+
       for (const btn of elHudRight.querySelectorAll("button[data-plot]")) {
         btn.addEventListener("click", () => {
           const index = Number(btn.getAttribute("data-plot"));
@@ -678,7 +713,7 @@
       }
 
       function renderHud(vm, forceChatRerender) {
-        elModeTag.textContent = vm.targetMode ? `[${t("modeTarget")}]` : `[${t("modeFeet")}]`;
+        elModeTag.textContent = vm.targetMode ? t("modeTarget") : t("modeFeet");
         elModeTag.className = vm.targetMode ? "mode-target" : "mode-feet";
         elAbs.textContent = vm.absText;
         elAbs.className = vm.targetMode ? "coord-abs target-active" : "coord-abs";

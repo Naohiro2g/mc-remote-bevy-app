@@ -237,6 +237,16 @@ body,
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
+}
+
+.lang-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: #e2e8f0;
+  white-space: nowrap;
 }
 
 #lang-select {
@@ -344,7 +354,8 @@ button:disabled {
   position: fixed;
   right: 8px;
   bottom: 8px;
-  width: 274px;
+  width: 300px;
+  max-width: calc(100vw - 16px);
   padding: 6px 8px;
   display: flex;
   flex-direction: column;
@@ -353,8 +364,16 @@ button:disabled {
 
 .plot-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.plot-grid button {
+  padding: 3px 2px;
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .utility-row {
@@ -365,7 +384,20 @@ button:disabled {
   flex: 1 1 auto;
 }
 
+.key-hints-details {
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  padding-top: 3px;
+}
+
+.key-hints-details summary {
+  cursor: pointer;
+  font-size: 11px;
+  color: #cbd5e1;
+  user-select: none;
+}
+
 .key-hints {
+  margin-top: 4px;
   font-size: 11px;
   line-height: 1.35;
   color: #cbd5e1;
@@ -384,8 +416,13 @@ button:disabled {
   }
 
   #hud-right {
-    width: 214px;
+    width: 240px;
     padding: 5px 6px;
+  }
+
+  .plot-grid button {
+    font-size: 10px;
+    padding: 2px 1px;
   }
 
   #hud-chat {

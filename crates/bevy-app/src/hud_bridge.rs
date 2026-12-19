@@ -225,7 +225,7 @@ mod imp {
         is_typing_chat: bool,
         native_chat_input: &str,
     ) -> String {
-        let mode_label = if vm.target_mode { "Target" } else { "Feet" };
+        let mode_label = if vm.target_mode { "Target +" } else { "Legs L" };
         let flight = if vm.is_flying { "Fly" } else { "Walk" };
         let speed = if vm.is_fast_speed { "x2" } else { "x1" };
         let lock = if vm.pointer_locked {
@@ -257,7 +257,7 @@ mod imp {
             String::new()
         };
         format!(
-            "[{mode_label}] {} / {} / #{}# ({:.0}deg) | {flight} {speed} | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight\n--- Chat ---\n{recent_chat}{chat_prompt}",
+            "{mode_label} {} / {} / #{}# ({:.0}deg) | {flight} {speed} | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight\n--- Chat ---\n{recent_chat}{chat_prompt}",
             vm.abs_text,
             vm.rel_text,
             dir_label,
