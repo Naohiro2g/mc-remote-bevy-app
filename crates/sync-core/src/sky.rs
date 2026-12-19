@@ -7,6 +7,8 @@ use crate::coords::Vec3f;
 pub const TICKS_PER_DAY: f32 = 24_000.0;
 pub const DEFAULT_TICKS_PER_SEC: f32 = 20.0;
 pub const DEFAULT_START_TICK: f32 = 1_000.0;
+/// Maximum solar/lunar culmination altitude above the southern horizon in degrees.
+pub const CULMINATION_ALTITUDE_DEG: f32 = 55.0;
 
 pub const TICK_MORNING: f32 = 1_000.0;
 pub const TICK_NOON: f32 = 6_000.0;
@@ -107,9 +109,14 @@ pub fn sample_sky(tick: f32) -> SkySample {
     let angle = (t / TICKS_PER_DAY) * TAU;
     let raw_x = angle.cos();
     let raw_y = angle.sin();
-    // Exact orbital plane tilted around X axis by 15 degrees so sunrise (t=0) is strictly (+1, 0, 0)
-    // and sunset (t=12000) is strictly (-1, 0, 0), while noon tilts slightly south (+Z) for face contrast.
-    let sun_dir = normalize3(Vec3f::new(raw_x, raw_y * 0.965_925_8, raw_y * 0.258_819));
+    // Orbital plane tilted around X axis so sunrise (t=0) is pure East (+1, 0, 0), sunset (t=12000) is pure West (-1, 0, 0),
+    // and noon culmination (t=6000) reaches CULMINATION_ALTITUDE_DEG (55 deg) in the southern sky (+Y, +Z).
+    let elev_rad = CULMINATION_ALTITUDE_DEG.to_radians();
+    let sun_dir = normalize3(Vec3f::new(
+        raw_x,
+        raw_y * elev_rad.sin(),
+        raw_y * elev_rad.cos(),
+    ));
     let moon_dir = Vec3f::new(-sun_dir.x, -sun_dir.y, -sun_dir.z);
 
     // Horizon transitions: sun_y in [-0.22, 0.24] smoothly shifts day <-> twilight <-> night.
@@ -139,10 +146,10 @@ pub fn sample_sky(tick: f32) -> SkySample {
     };
 
     let active_body = if sun_y >= -0.02 { sun_dir } else { moon_dir };
-    // Clamp minimum elevation so directional shadows never stretch infinitely across the horizon.
+    // Keep shadow-casting directional light above a grazing angle to avoid horizon shadow acne.
     let light_dir = normalize3(Vec3f::new(
         active_body.x,
-        active_body.y.max(0.18),
+        active_body.y.max(0.24),
         active_body.z,
     ));
 
@@ -223,18 +230,23 @@ mod tests {
         assert!(sunrise.sun_dir.x > 0.99);
         assert!(sunrise.sun_dir.y.abs() < 1e-5);
 
+        let elev_rad = CULMINATION_ALTITUDE_DEG.to_radians();
         let noon = sample_sky(TICK_NOON);
-        assert!(noon.sun_dir.y > 0.95);
+        assert!((noon.sun_dir.y - elev_rad.sin()).abs() < 1e-4);
+        assert!((noon.sun_dir.z - elev_rad.cos()).abs() < 1e-4);
         assert!(noon.sun_dir.x.abs() < 1e-5);
-        assert!(noon.moon_dir.y < -0.95);
+        assert!((noon.sun_dir.y.atan2(noon.sun_dir.z).to_degrees() - 55.0).abs() < 0.05);
+        assert!(noon.moon_dir.y < -0.8);
 
         let sunset = sample_sky(12_000.0);
         assert!(sunset.sun_dir.x < -0.99);
         assert!(sunset.sun_dir.y.abs() < 1e-5);
 
         let midnight = sample_sky(TICK_NIGHT);
-        assert!(midnight.moon_dir.y > 0.95);
-        assert!(midnight.sun_dir.y < -0.95);
+        assert!((midnight.moon_dir.y - elev_rad.sin()).abs() < 1e-4);
+        assert!((midnight.moon_dir.z - elev_rad.cos()).abs() < 1e-4);
+        assert!((midnight.moon_dir.y.atan2(midnight.moon_dir.z).to_degrees() - 55.0).abs() < 0.05);
+        assert!(midnight.sun_dir.y < -0.8);
     }
 
     #[test]

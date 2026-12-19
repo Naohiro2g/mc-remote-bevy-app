@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use bevy::light::NotShadowCaster;
+use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
 use bevy::prelude::*;
 use sync_core::coords::{
     Int3, PLOT_COUNT, box_center_and_size, compass_azimuth_deg, compass_dir_index, floor_cell,
@@ -147,8 +147,16 @@ pub fn setup_scene(
         DirectionalLight {
             illuminance: 12_500.0,
             shadow_maps_enabled: true,
+            shadow_depth_bias: 0.03,
+            shadow_normal_bias: 1.8,
             ..default()
         },
+        CascadeShadowConfigBuilder {
+            first_cascade_far_bound: 24.0,
+            maximum_distance: 180.0,
+            ..default()
+        }
+        .build(),
         Transform::from_xyz(100.0, 160.0, 100.0).looking_at(Vec3::ZERO, Vec3::Y),
         PrimaryCelestialLight,
     ));
@@ -195,6 +203,7 @@ pub fn setup_scene(
             MeshMaterial3d(palette.highlight.clone()),
             Transform::default(),
             Visibility::Hidden,
+            NotShadowCaster,
             PlacementHighlight,
         ))
         .id();
@@ -599,6 +608,10 @@ pub fn update_sky_and_glow_system(
     );
     ambient.brightness = sample.ambient_brightness;
 
+    let elev_rad = sync_core::sky::CULMINATION_ALTITUDE_DEG.to_radians();
+    // Orbital plane normal avoids azimuthal shadow-map texel rotation near solar noon.
+    let orbit_pole_up = Vec3::new(0.0, elev_rad.cos(), -elev_rad.sin());
+
     let light_dir = Vec3::new(sample.light_dir.x, sample.light_dir.y, sample.light_dir.z);
     if let Ok((mut light, mut tf)) = dir_light_query.single_mut() {
         light.illuminance = sample.light_illuminance;
@@ -607,12 +620,7 @@ pub fn update_sky_and_glow_system(
             sample.light_rgb[1],
             sample.light_rgb[2],
         );
-        let up = if light_dir.y.abs() > 0.98 {
-            Vec3::Z
-        } else {
-            Vec3::Y
-        };
-        *tf = Transform::from_translation(light_dir * 200.0).looking_at(Vec3::ZERO, up);
+        *tf = Transform::from_translation(light_dir * 200.0).looking_at(Vec3::ZERO, orbit_pole_up);
     }
 
     let eye = walker.state.eye_position();
@@ -624,12 +632,7 @@ pub fn update_sky_and_glow_system(
         if sun_dir.y > -0.18 {
             *vis = Visibility::Visible;
             let pos = eye_vec + sun_dir * CELESTIAL_SKY_DISTANCE;
-            let up = if sun_dir.y.abs() > 0.98 {
-                Vec3::Z
-            } else {
-                Vec3::Y
-            };
-            *tf = Transform::from_translation(pos).looking_at(eye_vec, up);
+            *tf = Transform::from_translation(pos).looking_at(eye_vec, orbit_pole_up);
         } else {
             *vis = Visibility::Hidden;
         }
@@ -639,12 +642,7 @@ pub fn update_sky_and_glow_system(
         if moon_dir.y > -0.18 {
             *vis = Visibility::Visible;
             let pos = eye_vec + moon_dir * CELESTIAL_SKY_DISTANCE;
-            let up = if moon_dir.y.abs() > 0.98 {
-                Vec3::Z
-            } else {
-                Vec3::Y
-            };
-            *tf = Transform::from_translation(pos).looking_at(eye_vec, up);
+            *tf = Transform::from_translation(pos).looking_at(eye_vec, orbit_pole_up);
         } else {
             *vis = Visibility::Hidden;
         }
@@ -864,6 +862,7 @@ fn spawn_world_box(
                 Mesh3d(top_mesh),
                 MeshMaterial3d(top_mat),
                 Transform::from_xyz(0.0, top_offset_y, 0.0),
+                NotShadowCaster,
             ));
         });
     }
@@ -891,30 +890,35 @@ fn spawn_plot_guides(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette
             Mesh3d(pos_x_mesh.clone()),
             MeshMaterial3d(palette.guide_solid.clone()),
             Transform::from_xyz(ox + 24.25, oy, oz),
+            NotShadowCaster,
         ));
         // -X dotted
         commands.spawn((
             Mesh3d(neg_x_mesh.clone()),
             MeshMaterial3d(palette.guide_dotted.clone()),
             Transform::from_xyz(ox - 24.25, oy, oz),
+            NotShadowCaster,
         ));
         // +Z solid
         commands.spawn((
             Mesh3d(pos_z_mesh.clone()),
             MeshMaterial3d(palette.guide_solid.clone()),
             Transform::from_xyz(ox, oy, oz + 24.25),
+            NotShadowCaster,
         ));
         // -Z dotted
         commands.spawn((
             Mesh3d(neg_z_mesh.clone()),
             MeshMaterial3d(palette.guide_dotted.clone()),
             Transform::from_xyz(ox, oy, oz - 24.25),
+            NotShadowCaster,
         ));
         // +Y dotted
         commands.spawn((
             Mesh3d(pos_y_mesh.clone()),
             MeshMaterial3d(palette.guide_dotted.clone()),
             Transform::from_xyz(ox, oy + 32.975 * 0.5, oz),
+            NotShadowCaster,
         ));
     }
 }
