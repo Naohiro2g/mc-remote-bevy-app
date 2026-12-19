@@ -32,6 +32,8 @@ pub struct BlockPalette {
     pub highlight: Handle<StandardMaterial>,
     pub guide_solid: Handle<StandardMaterial>,
     pub guide_dotted: Handle<StandardMaterial>,
+    pub sun: Handle<StandardMaterial>,
+    pub moon: Handle<StandardMaterial>,
 }
 
 impl BlockPalette {
@@ -295,6 +297,16 @@ impl BlockPalette {
             unlit: true,
             ..default()
         });
+        let sun = materials.add(StandardMaterial {
+            base_color: Color::srgb(1.0, 0.96, 0.72),
+            unlit: true,
+            ..default()
+        });
+        let moon = materials.add(StandardMaterial {
+            base_color: Color::srgb(0.84, 0.90, 1.0),
+            unlit: true,
+            ..default()
+        });
 
         Self {
             gold,
@@ -321,6 +333,25 @@ impl BlockPalette {
             highlight,
             guide_solid,
             guide_dotted,
+            sun,
+            moon,
+        }
+    }
+
+    /// Adjusts emissive brightness of luminous blocks (`sea_lantern`, `unstable_tnt`) based on night factor.
+    pub fn update_night_glow(
+        &self,
+        materials: &mut Assets<StandardMaterial>,
+        night_factor: f32,
+        emissive_boost: f32,
+    ) {
+        let nf = night_factor.clamp(0.0, 1.0);
+        if let Some(mut mat) = materials.get_mut(&self.lantern) {
+            let lantern_color = Color::srgb(0.74, 0.92, 0.88);
+            mat.emissive = LinearRgba::from(lantern_color) * emissive_boost;
+        }
+        if let Some(mut mat) = materials.get_mut(&self.unstable_tnt) {
+            mat.emissive = LinearRgba::rgb(0.35 + nf * 0.85, 0.06 + nf * 0.16, 0.02 + nf * 0.05);
         }
     }
 

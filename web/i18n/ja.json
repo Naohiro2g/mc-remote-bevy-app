@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "コード形式が正しくありません (NNN-NNN)",
   "pairReasonInvalidCode": "ペアリングコードが正しくありません",
   "pairReasonNotFound": "一致するペアリングコードが見つかりません",
-  "pairReasonDefault": "承認できませんでした"
+  "pairReasonDefault": "承認できませんでした",
+  "btnTouchOn": "タッチ:ON",
+  "btnTouchOff": "タッチ:OFF",
+  "touchMoveForward": "前に進む",
+  "touchMoveBack": "後ろに下がる",
+  "touchMoveLeft": "左に動く",
+  "touchMoveRight": "右に動く",
+  "touchJumpUp": "ジャンプ / 上昇",
+  "touchDescend": "下降",
+  "touchFly": "飛行",
+  "timeSliderAria": "時刻 (0〜23999)",
+  "timePauseAria": "時間進行を一時停止",
+  "timePlayAria": "時間進行を再開",
+  "timeMorning": "朝",
+  "timeNoon": "昼",
+  "timeSunset": "夕",
+  "timeNight": "夜"
 }

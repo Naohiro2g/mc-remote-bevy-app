@@ -8,11 +8,35 @@ pub enum HudAction {
     ToggleTargetMode,
     ToggleSpeed,
     ToggleHighlight,
+    ToggleFlight,
+    ToggleTimeRunning,
+    SetTimeTick { tick: f32 },
     WarpPlot { index: usize },
     WarpLastBlock,
     ResetPose,
     Resync,
     SubmitChat { message: String },
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualInputFrame {
+    #[serde(default)]
+    pub forward: f32,
+    #[serde(default)]
+    pub right: f32,
+    #[serde(default)]
+    pub jump_held: bool,
+    #[serde(default)]
+    pub jump_just_pressed: bool,
+    #[serde(default)]
+    pub descend_held: bool,
+    #[serde(default)]
+    pub descend_just_pressed: bool,
+    #[serde(default)]
+    pub look_dx: f32,
+    #[serde(default)]
+    pub look_dy: f32,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -113,6 +137,8 @@ pub struct HudViewModel {
     pub highlight_enabled: bool,
     pub pointer_locked: bool,
     pub has_last_placed_cell: bool,
+    pub day_tick: u32,
+    pub day_running: bool,
     pub chat_entries: Vec<ChatEntry>,
 }
 
@@ -129,7 +155,7 @@ pub struct PerfViewModel {
 mod imp {
     use wasm_bindgen::{JsCast, JsValue};
 
-    use super::{HudAction, HudViewModel, PerfViewModel};
+    use super::{HudAction, HudViewModel, PerfViewModel, VirtualInputFrame};
 
     pub fn push_hud_state(vm: &HudViewModel) {
         let Some(window) = web_sys::window() else {
@@ -185,6 +211,27 @@ mod imp {
         serde_json::from_str(&json).unwrap_or_default()
     }
 
+    pub fn consume_virtual_input() -> VirtualInputFrame {
+        let Some(window) = web_sys::window() else {
+            return VirtualInputFrame::default();
+        };
+        let Ok(func_val) =
+            js_sys::Reflect::get(&window, &JsValue::from_str("__mcRemoteConsumeVirtualInput"))
+        else {
+            return VirtualInputFrame::default();
+        };
+        let Some(func) = func_val.dyn_ref::<js_sys::Function>() else {
+            return VirtualInputFrame::default();
+        };
+        let Ok(ret) = func.call0(&window) else {
+            return VirtualInputFrame::default();
+        };
+        let Some(json) = ret.as_string() else {
+            return VirtualInputFrame::default();
+        };
+        serde_json::from_str(&json).unwrap_or_default()
+    }
+
     pub fn is_web_pointer_locked() -> bool {
         web_sys::window()
             .and_then(|w| w.document())
@@ -201,7 +248,7 @@ mod imp {
 
 #[cfg(not(target_arch = "wasm32"))]
 mod imp {
-    use super::{HudAction, HudViewModel, PerfViewModel};
+    use super::{HudAction, HudViewModel, PerfViewModel, VirtualInputFrame};
 
     pub fn push_hud_state(_vm: &HudViewModel) {}
 
@@ -209,6 +256,10 @@ mod imp {
 
     pub fn drain_hud_actions() -> Vec<HudAction> {
         Vec::new()
+    }
+
+    pub fn consume_virtual_input() -> VirtualInputFrame {
+        VirtualInputFrame::default()
     }
 
     pub fn is_web_pointer_locked() -> bool {
@@ -234,6 +285,8 @@ mod imp {
             "Look:Click"
         };
         let hl = if vm.highlight_enabled { "ON" } else { "OFF" };
+        let (hh, mm) = sync_core::sky::tick_to_clock_hm(vm.day_tick as f32);
+        let time_mode = if vm.day_running { "Run" } else { "Pause" };
         let stream = if vm.stream_id.is_empty() {
             "-"
         } else {
@@ -257,11 +310,12 @@ mod imp {
             String::new()
         };
         format!(
-            "{mode_label} {} / {} / #{}# ({:.0}deg) | {flight} {speed} | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight\n--- Chat ---\n{recent_chat}{chat_prompt}",
+            "{mode_label} {} / {} / #{}# ({:.0}deg) | {flight} {speed} | Time:{hh:02}:{mm:02}({} {time_mode}) | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight | P/[/] Time\n--- Chat ---\n{recent_chat}{chat_prompt}",
             vm.abs_text,
             vm.rel_text,
             dir_label,
             vm.azimuth_deg,
+            vm.day_tick,
             status_label,
             vm.world_epoch,
             vm.seq,
@@ -271,7 +325,8 @@ mod imp {
 }
 
 pub use imp::{
-    drain_hud_actions, is_web_chat_focused, is_web_pointer_locked, push_hud_state, push_perf_stats,
+    consume_virtual_input, drain_hud_actions, is_web_chat_focused, is_web_pointer_locked,
+    push_hud_state, push_perf_stats,
 };
 
 #[cfg(not(target_arch = "wasm32"))]

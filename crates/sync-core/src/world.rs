@@ -112,6 +112,11 @@ impl BlockKind {
             _ => Self::Unknown,
         }
     }
+
+    /// Returns true if this block emits light visibly at night.
+    pub const fn is_luminous(self) -> bool {
+        matches!(self, Self::SeaLantern)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -507,6 +512,80 @@ impl WorldState {
             }
         }
         out
+    }
+
+    /// Finds up to `max_count` nearest light-anchor positions on luminous boxes within `radius` of `center`.
+    /// Each anchor is slightly offset toward `center` outside the box surface so point lights illuminate nearby faces.
+    pub fn nearby_luminous_points(
+        &self,
+        center: Vec3f,
+        radius: f32,
+        max_count: usize,
+    ) -> Vec<Vec3f> {
+        if max_count == 0 || radius <= 0.0 {
+            return Vec::new();
+        }
+        let r_ceil = radius.ceil() as i32;
+        let min_c = Int3::new(
+            center.x.floor() as i32 - r_ceil,
+            center.y.floor() as i32 - r_ceil,
+            center.z.floor() as i32 - r_ceil,
+        );
+        let max_c = Int3::new(
+            center.x.floor() as i32 + r_ceil,
+            center.y.floor() as i32 + r_ceil,
+            center.z.floor() as i32 + r_ceil,
+        );
+        let radius_sq = radius * radius;
+        let nearby_chunks = self.collect_chunks_in_cell_range(min_c, max_c);
+        let mut candidates: Vec<(f32, Vec3f)> = Vec::new();
+
+        for b in self
+            .base_boxes
+            .iter()
+            .chain(nearby_chunks.iter().flat_map(|c| c.boxes.iter()))
+        {
+            if !b.block.kind.is_luminous() {
+                continue;
+            }
+            let min_x = b.min.x as f32;
+            let max_x = b.max.x as f32 + 1.0;
+            let min_y = b.min.y as f32;
+            let max_y = b.max.y as f32 + 1.0;
+            let min_z = b.min.z as f32;
+            let max_z = b.max.z as f32 + 1.0;
+
+            let closest = Vec3f::new(
+                center.x.clamp(min_x, max_x),
+                center.y.clamp(min_y, max_y),
+                center.z.clamp(min_z, max_z),
+            );
+            let dx = center.x - closest.x;
+            let dy = center.y - closest.y;
+            let dz = center.z - closest.z;
+            let dist_sq = dx * dx + dy * dy + dz * dz;
+            if dist_sq > radius_sq {
+                continue;
+            }
+            let anchor = if dist_sq > 1e-4 {
+                let inv = dist_sq.sqrt().recip() * 0.35;
+                Vec3f::new(
+                    closest.x + dx * inv,
+                    closest.y + dy * inv,
+                    closest.z + dz * inv,
+                )
+            } else {
+                Vec3f::new((min_x + max_x) * 0.5, max_y + 0.35, (min_z + max_z) * 0.5)
+            };
+            candidates.push((dist_sq, anchor));
+        }
+
+        candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
+        candidates
+            .into_iter()
+            .take(max_count)
+            .map(|(_, pos)| pos)
+            .collect()
     }
 
     /// Casts a ray against all solid world boxes and returns the closest hit within `max_distance`.
@@ -1463,5 +1542,41 @@ mod tests {
             diff.added.len(),
             state.box_count()
         );
+    }
+
+    #[test]
+    fn nearby_luminous_points_returns_closest_sea_lanterns_only() {
+        let (mut state, _) = WorldState::new_with_initial_terrain();
+        let lantern = BlockAppearance::from_block_id("minecraft:sea_lantern", false, false);
+        let stone = BlockAppearance::from_block_id("minecraft:stone", false, false);
+        state.apply_region(
+            Int3::new(100, 64, 108),
+            Int3::new(100, 64, 108),
+            lantern.clone(),
+            true,
+        );
+        state.apply_region(
+            Int3::new(100, 64, 102),
+            Int3::new(100, 64, 102),
+            lantern.clone(),
+            true,
+        );
+        state.apply_region(
+            Int3::new(100, 64, 112),
+            Int3::new(100, 64, 112),
+            stone,
+            true,
+        );
+        state.apply_region(
+            Int3::new(200, 64, 200),
+            Int3::new(200, 64, 200),
+            lantern,
+            true,
+        );
+
+        let pts = state.nearby_luminous_points(Vec3f::new(100.5, 64.5, 114.5), 20.0, 4);
+        assert_eq!(pts.len(), 2);
+        // Closer lantern (z=108) must precede farther lantern (z=102).
+        assert!(pts[0].z > pts[1].z);
     }
 }

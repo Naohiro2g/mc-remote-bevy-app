@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Ogiltigt kodformat (NNN-NNN).",
   "pairReasonInvalidCode": "Ogiltig parkopplingskod.",
   "pairReasonNotFound": "Ingen matchande parkopplingskod hittades.",
-  "pairReasonDefault": "Parkopplingen kunde inte godkännas."
+  "pairReasonDefault": "Parkopplingen kunde inte godkännas.",
+  "btnTouchOn": "Touch: PÅ",
+  "btnTouchOff": "Touch: AV",
+  "touchMoveForward": "Framåt",
+  "touchMoveBack": "Bakåt",
+  "touchMoveLeft": "Vänster",
+  "touchMoveRight": "Höger",
+  "touchJumpUp": "Hoppa / Upp",
+  "touchDescend": "Ner",
+  "touchFly": "Flyg",
+  "timeSliderAria": "Tid på dygnet (0-23999)",
+  "timePauseAria": "Pausa tidsförlopp",
+  "timePlayAria": "Återuppta tidsförlopp",
+  "timeMorning": "Morgon",
+  "timeNoon": "Mitt på dagen",
+  "timeSunset": "Kväll",
+  "timeNight": "Natt"
 }
