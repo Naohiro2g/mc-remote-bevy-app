@@ -154,14 +154,14 @@ pub fn setup_scene(
     #[cfg(target_arch = "wasm32")]
     let cascade_config = CascadeShadowConfigBuilder {
         num_cascades: 1,
-        maximum_distance: 64.0,
+        maximum_distance: 200.0,
         ..default()
     }
     .build();
     #[cfg(not(target_arch = "wasm32"))]
     let cascade_config = CascadeShadowConfigBuilder {
-        first_cascade_far_bound: 16.0,
-        maximum_distance: 140.0,
+        first_cascade_far_bound: 20.0,
+        maximum_distance: 200.0,
         ..default()
     }
     .build();
