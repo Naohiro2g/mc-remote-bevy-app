@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster};
+use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod};
 use bevy::prelude::*;
 use sync_core::coords::{
     Int3, PLOT_COUNT, box_center_and_size, compass_azimuth_deg, compass_dir_index, floor_cell,
@@ -35,6 +35,8 @@ const NIGHT_GLOW_LIGHT_RADIUS: f32 = 26.0;
 pub struct DayNightState {
     pub state: DayTimeState,
     pub last_applied_night: f32,
+    pub last_shadow_tick: f32,
+    pub force_shadow_sync: bool,
 }
 
 impl Default for DayNightState {
@@ -42,6 +44,8 @@ impl Default for DayNightState {
         Self {
             state: DayTimeState::new(),
             last_applied_night: -1.0,
+            last_shadow_tick: -1.0,
+            force_shadow_sync: true,
         }
     }
 }
@@ -137,26 +141,41 @@ pub fn setup_scene(
     let palette = BlockPalette::build(&mut images, &mut materials);
     let mut mesh_cache = BoxMeshCache::default();
 
-    // Camera uses Bevy default FOV; positioned at plot 8 south side looking north (-Z).
+    // Camera uses Bevy default FOV; positioned at plot 18 south side looking north (-Z).
     let mut cam_transform = Transform::default();
     walker.sync_camera_transform(&mut cam_transform);
-    commands.spawn((Camera3d::default(), cam_transform, MainCamera));
+    commands.spawn((
+        Camera3d::default(),
+        cam_transform,
+        ShadowFilteringMethod::Gaussian,
+        MainCamera,
+    ));
 
-    // Directional sun/moon light updated every frame from DayNightState.
+    #[cfg(target_arch = "wasm32")]
+    let cascade_config = CascadeShadowConfigBuilder {
+        num_cascades: 1,
+        maximum_distance: 64.0,
+        ..default()
+    }
+    .build();
+    #[cfg(not(target_arch = "wasm32"))]
+    let cascade_config = CascadeShadowConfigBuilder {
+        first_cascade_far_bound: 16.0,
+        maximum_distance: 140.0,
+        ..default()
+    }
+    .build();
+
+    // Directional sun/moon light updated at 1s shadow steps during DayNightState playback.
     commands.spawn((
         DirectionalLight {
-            illuminance: 12_500.0,
+            illuminance: 10_200.0,
             shadow_maps_enabled: true,
             shadow_depth_bias: 0.03,
             shadow_normal_bias: 1.8,
             ..default()
         },
-        CascadeShadowConfigBuilder {
-            first_cascade_far_bound: 24.0,
-            maximum_distance: 180.0,
-            ..default()
-        }
-        .build(),
+        cascade_config,
         Transform::from_xyz(100.0, 160.0, 100.0).looking_at(Vec3::ZERO, Vec3::Y),
         PrimaryCelestialLight,
     ));
@@ -435,9 +454,11 @@ pub fn sync_world_system(
             }
             HudAction::ToggleTimeRunning => {
                 day_night.state.toggle_running();
+                day_night.force_shadow_sync = true;
             }
             HudAction::SetTimeTick { tick } => {
                 day_night.state.set_tick(tick);
+                day_night.force_shadow_sync = true;
             }
             HudAction::WarpPlot { index } => {
                 walker.state.warp_to_plot(index);
@@ -612,7 +633,13 @@ pub fn update_sky_and_glow_system(
     // Orbital plane normal avoids azimuthal shadow-map texel rotation near solar noon.
     let orbit_pole_up = Vec3::new(0.0, elev_rad.cos(), -elev_rad.sin());
 
-    let light_dir = Vec3::new(sample.light_dir.x, sample.light_dir.y, sample.light_dir.z);
+    let shadow_tick = sync_core::sky::quantize_shadow_tick(
+        day_night.state.tick,
+        day_night.state.is_running && !day_night.force_shadow_sync,
+    );
+    let update_shadow_dir =
+        day_night.force_shadow_sync || (shadow_tick - day_night.last_shadow_tick).abs() >= 0.5;
+
     if let Ok((mut light, mut tf)) = dir_light_query.single_mut() {
         light.illuminance = sample.light_illuminance;
         light.color = Color::srgb(
@@ -620,7 +647,18 @@ pub fn update_sky_and_glow_system(
             sample.light_rgb[1],
             sample.light_rgb[2],
         );
-        *tf = Transform::from_translation(light_dir * 200.0).looking_at(Vec3::ZERO, orbit_pole_up);
+        if update_shadow_dir {
+            let shadow_sample = sync_core::sky::sample_sky(shadow_tick);
+            let light_dir = Vec3::new(
+                shadow_sample.light_dir.x,
+                shadow_sample.light_dir.y,
+                shadow_sample.light_dir.z,
+            );
+            *tf = Transform::from_translation(light_dir * 200.0)
+                .looking_at(Vec3::ZERO, orbit_pole_up);
+            day_night.last_shadow_tick = shadow_tick;
+            day_night.force_shadow_sync = false;
+        }
     }
 
     let eye = walker.state.eye_position();

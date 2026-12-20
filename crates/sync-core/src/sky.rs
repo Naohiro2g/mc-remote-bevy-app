@@ -9,6 +9,8 @@ pub const DEFAULT_TICKS_PER_SEC: f32 = 20.0;
 pub const DEFAULT_START_TICK: f32 = 1_000.0;
 /// Maximum solar/lunar culmination altitude above the southern horizon in degrees.
 pub const CULMINATION_ALTITUDE_DEG: f32 = 55.0;
+/// Interval in ticks (20 ticks = 1.0 second) at which directional shadow geometry steps during playback.
+pub const SHADOW_STEP_TICKS: f32 = 20.0;
 
 pub const TICK_MORNING: f32 = 1_000.0;
 pub const TICK_NOON: f32 = 6_000.0;
@@ -21,6 +23,17 @@ pub fn wrap_tick(tick: f32) -> f32 {
         return DEFAULT_START_TICK;
     }
     tick.rem_euclid(TICKS_PER_DAY)
+}
+
+/// Snaps `tick` down to whole 1-second (`20` tick) steps while time progression is running
+/// so directional shadow-map texels do not crawl continuously every frame.
+pub fn quantize_shadow_tick(tick: f32, is_running: bool) -> f32 {
+    let wrapped = wrap_tick(tick);
+    if is_running {
+        (wrapped / SHADOW_STEP_TICKS).floor() * SHADOW_STEP_TICKS
+    } else {
+        wrapped
+    }
 }
 
 /// Converts a Minecraft day tick (`0 = 06:00`, `6000 = 12:00`, `18000 = 00:00`) to `(hour, minute)`.
@@ -153,7 +166,7 @@ pub fn sample_sky(tick: f32) -> SkySample {
         active_body.z,
     ));
 
-    let light_illuminance = lerp(1_250.0, 12_500.0, day_factor) + twilight * 1_400.0;
+    let light_illuminance = lerp(1_250.0, 10_200.0, day_factor) + twilight * 1_200.0;
 
     let day_ambient = [0.96, 0.98, 1.0];
     let dusk_ambient = [0.92, 0.68, 0.56];
@@ -163,7 +176,7 @@ pub fn sample_sky(tick: f32) -> SkySample {
         dusk_ambient,
         twilight * 0.6,
     );
-    let ambient_brightness = lerp(95.0, 460.0, day_factor) + twilight * 45.0;
+    let ambient_brightness = lerp(95.0, 540.0, day_factor) + twilight * 45.0;
 
     let emissive_boost = lerp(0.18, 2.40, night_factor);
 
@@ -281,5 +294,12 @@ mod tests {
         assert!(!time.is_running);
         time.step(0.5);
         assert_eq!(time.tick_u32(), 18_000);
+    }
+
+    #[test]
+    fn quantize_shadow_tick_steps_every_20_ticks_when_running() {
+        assert!((quantize_shadow_tick(1_019.9, true) - 1_000.0).abs() < 1e-4);
+        assert!((quantize_shadow_tick(1_020.0, true) - 1_020.0).abs() < 1e-4);
+        assert!((quantize_shadow_tick(1_013.5, false) - 1_013.5).abs() < 1e-4);
     }
 }

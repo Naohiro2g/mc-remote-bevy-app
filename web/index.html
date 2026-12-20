@@ -1345,7 +1345,7 @@
         let tFetchEnd = t0;
         try {
           elLoadingStatus.textContent = t("loadingDownloadingWasm");
-          const wasmResp = await fetch("./dist/bevy-app_bg.wasm");
+          const wasmResp = await fetch("./dist/bevy-app_bg.wasm", { cache: "no-cache" });
           if (!wasmResp.ok) {
             throw new Error(
               t("wasmFetchFailed", {

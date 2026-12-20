@@ -182,14 +182,17 @@ pub fn walker_input_and_move_system(
             }
             if keys.just_pressed(KeyCode::KeyP) {
                 day_night.state.toggle_running();
+                day_night.force_shadow_sync = true;
             }
             if keys.just_pressed(KeyCode::BracketLeft) {
                 let next = day_night.state.tick - 1_000.0;
                 day_night.state.set_tick(next);
+                day_night.force_shadow_sync = true;
             }
             if keys.just_pressed(KeyCode::BracketRight) {
                 let next = day_night.state.tick + 1_000.0;
                 day_night.state.set_tick(next);
+                day_night.force_shadow_sync = true;
             }
         }
 
