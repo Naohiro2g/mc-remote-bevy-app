@@ -2,7 +2,7 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>mc-remote Bevy Webアプリ</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
@@ -43,16 +43,40 @@
               </label>
               <button id="btn-target" type="button">脚 (Q×2)</button>
               <button id="btn-speed" type="button">速度×1</button>
+              <button id="btn-touch" type="button" aria-pressed="false">タッチ:OFF</button>
               <button id="btn-collapse" type="button">たたむ</button>
             </div>
           </div>
 
-          <div id="hud-detail" class="hud-row hud-detail-row">
-            <div id="hud-status-line" class="hud-meta">同期サーバーへ接続中... | 0個 | 歩行</div>
-            <div class="hud-actions">
-              <button id="btn-resync" type="button" disabled>再同期</button>
-              <button id="btn-fullscreen" type="button">全画面</button>
-              <button id="btn-reset" type="button">初期位置</button>
+          <div id="hud-detail" class="hud-detail-stack">
+            <div class="hud-row hud-detail-row">
+              <div id="hud-status-line" class="hud-meta">同期サーバーへ接続中... | 0個 | 歩行</div>
+              <div class="hud-actions">
+                <button id="btn-resync" type="button" disabled>再同期</button>
+                <button id="btn-fullscreen" type="button">全画面</button>
+                <button id="btn-reset" type="button">初期位置</button>
+              </div>
+            </div>
+            <div id="hud-time-row" class="hud-row hud-time-row">
+              <div class="time-controls">
+                <span id="time-readout" class="time-readout">☀️ 07:00 (1000)</span>
+                <button id="btn-time-play" type="button" aria-label="Pause time">⏸</button>
+                <input
+                  id="time-slider"
+                  type="range"
+                  min="0"
+                  max="23999"
+                  step="100"
+                  value="1000"
+                  aria-label="Time of day (0-23999)"
+                />
+              </div>
+              <div class="time-presets">
+                <button id="btn-time-morning" type="button" data-time-tick="1000">朝</button>
+                <button id="btn-time-noon" type="button" data-time-tick="6000">昼</button>
+                <button id="btn-time-sunset" type="button" data-time-tick="12000">夕</button>
+                <button id="btn-time-night" type="button" data-time-tick="18000">夜</button>
+              </div>
             </div>
           </div>
         </section>
@@ -116,6 +140,21 @@
             </div>
           </details>
         </section>
+
+        <div id="touch-controls" hidden>
+          <div id="touch-dpad" class="touch-dpad" role="group" aria-label="Move">
+            <button id="btn-touch-up" type="button" class="touch-btn dpad-up" data-dpad="up" aria-label="Move forward"><span aria-hidden="true">▲</span></button>
+            <button id="btn-touch-left" type="button" class="touch-btn dpad-left" data-dpad="left" aria-label="Move left"><span aria-hidden="true">◀</span></button>
+            <div class="dpad-center" aria-hidden="true"></div>
+            <button id="btn-touch-right" type="button" class="touch-btn dpad-right" data-dpad="right" aria-label="Move right"><span aria-hidden="true">▶</span></button>
+            <button id="btn-touch-down" type="button" class="touch-btn dpad-down" data-dpad="down" aria-label="Move backward"><span aria-hidden="true">▼</span></button>
+          </div>
+          <div id="touch-actions" class="touch-actions" role="group" aria-label="Actions">
+            <button id="btn-touch-jump" type="button" class="touch-btn touch-action-btn" aria-label="Jump / Up"><span aria-hidden="true">▲</span></button>
+            <button id="btn-touch-fly" type="button" class="touch-btn touch-fly-btn" aria-pressed="false">飛行</button>
+            <button id="btn-touch-descend" type="button" class="touch-btn touch-action-btn" aria-label="Descend"><span aria-hidden="true">▼</span></button>
+          </div>
+        </div>
       </div>
     </main>
 
@@ -210,6 +249,22 @@
         pairReasonInvalidCode: "Invalid pairing code.",
         pairReasonNotFound: "No matching pairing code was found.",
         pairReasonDefault: "Pairing could not be approved.",
+        btnTouchOn: "Touch: ON",
+        btnTouchOff: "Touch: OFF",
+        touchMoveForward: "Move forward",
+        touchMoveBack: "Move backward",
+        touchMoveLeft: "Move left",
+        touchMoveRight: "Move right",
+        touchJumpUp: "Jump / Ascend",
+        touchDescend: "Descend",
+        touchFly: "Fly",
+        timeSliderAria: "Time of day (0-23999)",
+        timePauseAria: "Pause time cycle",
+        timePlayAria: "Resume time cycle",
+        timeMorning: "Morning",
+        timeNoon: "Noon",
+        timeSunset: "Sunset",
+        timeNight: "Night",
       };
 
       const localeCache = new Map([["en", FALLBACK_EN]]);
@@ -221,8 +276,35 @@
 
       const actionQueue = [];
       let hudCollapsed = false;
+      let touchControlsEnabled = false;
       let isComposing = false;
+      let isScrubbingTime = false;
       let lastChatKey = "";
+      let currentDayTick = 1000;
+      let currentDayRunning = true;
+
+      let pointerLockPending = false;
+      let lastPointerUnlockMs = 0;
+      let lastCanvasPointerType = "mouse";
+      let lookPointerId = null;
+      let lookLastX = 0;
+      let lookLastY = 0;
+      let didDragLook = false;
+      let dpadPointerId = null;
+      let jumpPointerId = null;
+      let descendPointerId = null;
+      const LOOK_DRAG_SCALE = 1.45;
+
+      const virtualInput = {
+        forward: 0,
+        right: 0,
+        jumpHeld: false,
+        jumpJustPressed: false,
+        descendHeld: false,
+        descendJustPressed: false,
+        lookDx: 0,
+        lookDy: 0,
+      };
 
       const elLoading = document.getElementById("loading-overlay");
       const elLoadingTitle = document.getElementById("loading-title");
@@ -258,10 +340,28 @@
       const elLangSelect = document.getElementById("lang-select");
       const btnTarget = document.getElementById("btn-target");
       const btnSpeed = document.getElementById("btn-speed");
+      const btnTouch = document.getElementById("btn-touch");
       const btnCollapse = document.getElementById("btn-collapse");
       const btnResync = document.getElementById("btn-resync");
       const btnFullscreen = document.getElementById("btn-fullscreen");
       const btnReset = document.getElementById("btn-reset");
+      const elTimeReadout = document.getElementById("time-readout");
+      const btnTimePlay = document.getElementById("btn-time-play");
+      const elTimeSlider = document.getElementById("time-slider");
+      const btnTimeMorning = document.getElementById("btn-time-morning");
+      const btnTimeNoon = document.getElementById("btn-time-noon");
+      const btnTimeSunset = document.getElementById("btn-time-sunset");
+      const btnTimeNight = document.getElementById("btn-time-night");
+      const elTouchControls = document.getElementById("touch-controls");
+      const elTouchDpad = document.getElementById("touch-dpad");
+      const elTouchActions = document.getElementById("touch-actions");
+      const btnTouchUp = document.getElementById("btn-touch-up");
+      const btnTouchDown = document.getElementById("btn-touch-down");
+      const btnTouchLeft = document.getElementById("btn-touch-left");
+      const btnTouchRight = document.getElementById("btn-touch-right");
+      const btnTouchJump = document.getElementById("btn-touch-jump");
+      const btnTouchFly = document.getElementById("btn-touch-fly");
+      const btnTouchDescend = document.getElementById("btn-touch-descend");
       const btnPairAssist = document.getElementById("btn-pair-assist");
       const btnChatSend = document.getElementById("btn-chat-send");
       const btnLastBlock = document.getElementById("btn-last-block");
@@ -381,8 +481,25 @@
         btnResync.textContent = t("btnResync");
         btnFullscreen.textContent = t("btnFullscreen");
         btnReset.textContent = t("btnReset");
+        if (btnTouch) {
+          btnTouch.textContent = touchControlsEnabled ? t("btnTouchOn") : t("btnTouchOff");
+          btnTouch.setAttribute("aria-pressed", String(touchControlsEnabled));
+        }
         btnCollapse.textContent = hudCollapsed ? t("btnExpand") : t("btnCollapse");
         btnLastBlock.textContent = t("btnLastBlock");
+        if (elTimeSlider) elTimeSlider.setAttribute("aria-label", t("timeSliderAria"));
+        if (btnTimeMorning) btnTimeMorning.textContent = t("timeMorning");
+        if (btnTimeNoon) btnTimeNoon.textContent = t("timeNoon");
+        if (btnTimeSunset) btnTimeSunset.textContent = t("timeSunset");
+        if (btnTimeNight) btnTimeNight.textContent = t("timeNight");
+        if (btnTouchUp) btnTouchUp.setAttribute("aria-label", t("touchMoveForward"));
+        if (btnTouchDown) btnTouchDown.setAttribute("aria-label", t("touchMoveBack"));
+        if (btnTouchLeft) btnTouchLeft.setAttribute("aria-label", t("touchMoveLeft"));
+        if (btnTouchRight) btnTouchRight.setAttribute("aria-label", t("touchMoveRight"));
+        if (btnTouchJump) btnTouchJump.setAttribute("aria-label", t("touchJumpUp"));
+        if (btnTouchDescend) btnTouchDescend.setAttribute("aria-label", t("touchDescend"));
+        if (btnTouchFly) btnTouchFly.textContent = t("touchFly");
+        syncTimeUi(currentDayTick, currentDayRunning);
         if (elHintSummary) elHintSummary.textContent = t("hintSummary");
         if (elHintLook) elHintLook.textContent = t("hintLook");
         if (elHintMove) elHintMove.textContent = t("hintMove");
@@ -444,7 +561,133 @@
         if (btn) btn.blur();
       }
 
+      function queueSetTimeTick(tick) {
+        const clamped = Math.max(0, Math.min(23999, Math.round(Number(tick) || 0)));
+        const last = actionQueue.length > 0 ? actionQueue[actionQueue.length - 1] : null;
+        if (last && last.type === "setTimeTick") {
+          last.tick = clamped;
+        } else {
+          actionQueue.push({ type: "setTimeTick", tick: clamped });
+        }
+      }
+
+      function formatMinecraftClock(tick) {
+        const wrapped = ((Number(tick) || 0) % 24000 + 24000) % 24000;
+        const totalMin = Math.floor((((wrapped / 24000) * 1440 + 360) % 1440 + 1440) % 1440);
+        const hh = String(Math.floor(totalMin / 60)).padStart(2, "0");
+        const mm = String(totalMin % 60).padStart(2, "0");
+        const isNight = wrapped >= 12600 && wrapped < 23400;
+        return {
+          icon: isNight ? "🌙" : "☀️",
+          text: `${hh}:${mm} (${Math.floor(wrapped)})`,
+        };
+      }
+
+      function syncTimeUi(tick, running) {
+        const clamped = Math.max(0, Math.min(23999, Math.round(Number(tick) || 0)));
+        const clk = formatMinecraftClock(clamped);
+        if (elTimeReadout) {
+          elTimeReadout.textContent = `${clk.icon} ${clk.text}`;
+        }
+        if (elTimeSlider) {
+          if (!isScrubbingTime) {
+            elTimeSlider.value = String(clamped);
+          }
+          elTimeSlider.style.setProperty("--attr-min", elTimeSlider.min || "0");
+          elTimeSlider.style.setProperty("--attr-max", elTimeSlider.max || "23999");
+          elTimeSlider.style.setProperty("--control-value", String(elTimeSlider.value));
+          elTimeSlider.setAttribute("aria-valuetext", clk.text);
+        }
+        if (btnTimePlay) {
+          btnTimePlay.textContent = running ? "⏸" : "▶";
+          btnTimePlay.setAttribute(
+            "aria-label",
+            running ? t("timePauseAria") : t("timePlayAria")
+          );
+          btnTimePlay.setAttribute("aria-pressed", String(!running));
+        }
+      }
+
+      function syncPanelVisibility() {
+        elHudDetail.hidden = hudCollapsed;
+        elHudChat.hidden = hudCollapsed;
+        elHudRight.hidden = hudCollapsed;
+        btnCollapse.textContent = hudCollapsed ? t("btnExpand") : t("btnCollapse");
+        if (elTouchControls) {
+          elTouchControls.hidden = !touchControlsEnabled || !hudCollapsed;
+          if (elTouchControls.hidden) {
+            resetVirtualInput();
+          }
+        }
+        if (btnTouch) {
+          btnTouch.textContent = touchControlsEnabled ? t("btnTouchOn") : t("btnTouchOff");
+          btnTouch.setAttribute("aria-pressed", String(touchControlsEnabled));
+        }
+      }
+
+      function setTouchControlsEnabled(enabled) {
+        touchControlsEnabled = Boolean(enabled);
+        if (touchControlsEnabled) {
+          exitPointerLockSafe();
+          hudCollapsed = true;
+        } else {
+          resetVirtualInput();
+        }
+        syncPanelVisibility();
+      }
+
+      function updateDpadVisuals() {
+        if (btnTouchUp) btnTouchUp.classList.toggle("is-active", virtualInput.forward > 0.25);
+        if (btnTouchDown) btnTouchDown.classList.toggle("is-active", virtualInput.forward < -0.25);
+        if (btnTouchLeft) btnTouchLeft.classList.toggle("is-active", virtualInput.right < -0.25);
+        if (btnTouchRight) btnTouchRight.classList.toggle("is-active", virtualInput.right > 0.25);
+      }
+
+      function applyDpadPointer(clientX, clientY) {
+        if (!elTouchDpad) return;
+        const rect = elTouchDpad.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const dx = (clientX - cx) / (rect.width / 2);
+        const dy = (clientY - cy) / (rect.height / 2);
+        const deadzone = 0.22;
+        virtualInput.right = dx > deadzone ? 1 : dx < -deadzone ? -1 : 0;
+        virtualInput.forward = dy < -deadzone ? 1 : dy > deadzone ? -1 : 0;
+        updateDpadVisuals();
+      }
+
+      function resetVirtualInput() {
+        dpadPointerId = null;
+        jumpPointerId = null;
+        descendPointerId = null;
+        lookPointerId = null;
+        didDragLook = false;
+        virtualInput.forward = 0;
+        virtualInput.right = 0;
+        virtualInput.jumpHeld = false;
+        virtualInput.jumpJustPressed = false;
+        virtualInput.descendHeld = false;
+        virtualInput.descendJustPressed = false;
+        virtualInput.lookDx = 0;
+        virtualInput.lookDy = 0;
+        updateDpadVisuals();
+        if (btnTouchJump) btnTouchJump.classList.remove("is-active");
+        if (btnTouchDescend) btnTouchDescend.classList.remove("is-active");
+      }
+
+      function isInteractiveFormTarget(el) {
+        if (!el) return false;
+        const tag = el.tagName;
+        return (
+          tag === "INPUT" ||
+          tag === "SELECT" ||
+          tag === "TEXTAREA" ||
+          tag === "SUMMARY"
+        );
+      }
+
       function exitPointerLockSafe() {
+        pointerLockPending = false;
         if (document.pointerLockElement && document.exitPointerLock) {
           try {
             document.exitPointerLock();
@@ -454,6 +697,10 @@
 
       function focusChat(prefillIfEmpty) {
         exitPointerLockSafe();
+        if (hudCollapsed) {
+          hudCollapsed = false;
+          syncPanelVisibility();
+        }
         if (prefillIfEmpty && !elChatInput.value) {
           elChatInput.value = prefillIfEmpty;
         }
@@ -474,7 +721,8 @@
         elCanvas.focus();
       }
 
-      for (const panel of [elHudTop, elHudChat, elHudRight]) {
+      for (const panel of [elHudTop, elHudChat, elHudRight, elTouchControls]) {
+        if (!panel) continue;
         panel.addEventListener("pointerdown", (e) => e.stopPropagation());
         panel.addEventListener("mousedown", (e) => e.stopPropagation());
         panel.addEventListener("click", (e) => e.stopPropagation());
@@ -505,7 +753,7 @@
       window.addEventListener(
         "keydown",
         (e) => {
-          if (document.activeElement === elChatInput || document.activeElement === elLangSelect) {
+          if (isInteractiveFormTarget(document.activeElement)) {
             return;
           }
           if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -540,6 +788,10 @@
         });
       }
 
+      elLangSelect.addEventListener("focus", () => {
+        exitPointerLockSafe();
+      });
+
       elLangSelect.addEventListener("change", () => {
         const selected = elLangSelect.value;
         elLangSelect.blur();
@@ -562,31 +814,259 @@
         focusChat("");
       });
 
-      elCanvas.addEventListener("mousedown", () => {
-        if (document.activeElement === elChatInput) {
-          elChatInput.blur();
+      elCanvas.addEventListener("pointerdown", (e) => {
+        if (isInteractiveFormTarget(document.activeElement)) {
+          document.activeElement.blur();
         }
-      });
-
-      elCanvas.addEventListener("click", () => {
-        if (document.activeElement === elChatInput) {
-          elChatInput.blur();
-        }
-        elCanvas.focus();
-        if (document.pointerLockElement !== elCanvas && elCanvas.requestPointerLock) {
+        lastCanvasPointerType = e.pointerType || "mouse";
+        const useDragLook =
+          lastCanvasPointerType === "touch" ||
+          (touchControlsEnabled && document.pointerLockElement !== elCanvas && e.button === 0);
+        if (useDragLook && lookPointerId === null) {
+          lookPointerId = e.pointerId;
+          lookLastX = e.clientX;
+          lookLastY = e.clientY;
+          didDragLook = false;
           try {
-            const lockResult = elCanvas.requestPointerLock();
-            if (lockResult && typeof lockResult.catch === "function") {
-              lockResult.catch((err) => console.warn("Pointer lock rejected:", err));
-            }
+            elCanvas.setPointerCapture(e.pointerId);
           } catch (_) {}
         }
       });
 
+      elCanvas.addEventListener("pointermove", (e) => {
+        if (e.pointerId !== lookPointerId) return;
+        const dx = e.clientX - lookLastX;
+        const dy = e.clientY - lookLastY;
+        lookLastX = e.clientX;
+        lookLastY = e.clientY;
+        if (Math.abs(dx) + Math.abs(dy) > 1) {
+          didDragLook = true;
+        }
+        virtualInput.lookDx += dx * LOOK_DRAG_SCALE;
+        virtualInput.lookDy += dy * LOOK_DRAG_SCALE;
+      });
+
+      for (const evName of ["pointerup", "pointercancel"]) {
+        elCanvas.addEventListener(evName, (e) => {
+          if (e.pointerId !== lookPointerId) return;
+          lookPointerId = null;
+          try {
+            if (elCanvas.hasPointerCapture(e.pointerId)) {
+              elCanvas.releasePointerCapture(e.pointerId);
+            }
+          } catch (_) {}
+        });
+      }
+
+      elCanvas.addEventListener("click", () => {
+        if (isInteractiveFormTarget(document.activeElement)) {
+          document.activeElement.blur();
+        }
+        elCanvas.focus();
+        if (lastCanvasPointerType !== "mouse" || touchControlsEnabled || didDragLook) {
+          didDragLook = false;
+          return;
+        }
+        if (
+          document.pointerLockElement === elCanvas ||
+          pointerLockPending ||
+          !elCanvas.requestPointerLock
+        ) {
+          return;
+        }
+        if (performance.now() - lastPointerUnlockMs < 150) {
+          return;
+        }
+        try {
+          pointerLockPending = true;
+          const lockResult = elCanvas.requestPointerLock();
+          if (lockResult && typeof lockResult.then === "function") {
+            lockResult.then(
+              () => {
+                pointerLockPending = false;
+              },
+              (err) => {
+                pointerLockPending = false;
+                if (err && err.name !== "SecurityError" && err.name !== "NotAllowedError") {
+                  console.warn("Pointer lock rejected:", err);
+                }
+              }
+            );
+          } else {
+            pointerLockPending = false;
+          }
+        } catch (_) {
+          pointerLockPending = false;
+        }
+      });
+
       document.addEventListener("pointerlockchange", () => {
+        pointerLockPending = false;
         const locked = document.pointerLockElement === elCanvas;
+        if (!locked) {
+          lastPointerUnlockMs = performance.now();
+        }
         elCrosshair.classList.toggle("locked", locked);
       });
+
+      document.addEventListener("pointerlockerror", () => {
+        pointerLockPending = false;
+        elCrosshair.classList.remove("locked");
+      });
+
+      window.addEventListener("blur", () => {
+        resetVirtualInput();
+        exitPointerLockSafe();
+      });
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) {
+          resetVirtualInput();
+          exitPointerLockSafe();
+        }
+      });
+
+      if (elTouchDpad) {
+        elTouchDpad.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          if (dpadPointerId !== null) return;
+          dpadPointerId = e.pointerId;
+          try {
+            elTouchDpad.setPointerCapture(e.pointerId);
+          } catch (_) {}
+          applyDpadPointer(e.clientX, e.clientY);
+        });
+        elTouchDpad.addEventListener("pointermove", (e) => {
+          if (e.pointerId !== dpadPointerId) return;
+          e.preventDefault();
+          applyDpadPointer(e.clientX, e.clientY);
+        });
+        for (const evName of ["pointerup", "pointercancel"]) {
+          elTouchDpad.addEventListener(evName, (e) => {
+            if (e.pointerId !== dpadPointerId) return;
+            dpadPointerId = null;
+            virtualInput.forward = 0;
+            virtualInput.right = 0;
+            updateDpadVisuals();
+            try {
+              if (elTouchDpad.hasPointerCapture(e.pointerId)) {
+                elTouchDpad.releasePointerCapture(e.pointerId);
+              }
+            } catch (_) {}
+          });
+        }
+      }
+
+      if (btnTouchJump) {
+        btnTouchJump.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          if (jumpPointerId !== null) return;
+          jumpPointerId = e.pointerId;
+          virtualInput.jumpHeld = true;
+          virtualInput.jumpJustPressed = true;
+          btnTouchJump.classList.add("is-active");
+          try {
+            btnTouchJump.setPointerCapture(e.pointerId);
+          } catch (_) {}
+        });
+        for (const evName of ["pointerup", "pointercancel"]) {
+          btnTouchJump.addEventListener(evName, (e) => {
+            if (e.pointerId !== jumpPointerId) return;
+            jumpPointerId = null;
+            virtualInput.jumpHeld = false;
+            btnTouchJump.classList.remove("is-active");
+            try {
+              if (btnTouchJump.hasPointerCapture(e.pointerId)) {
+                btnTouchJump.releasePointerCapture(e.pointerId);
+              }
+            } catch (_) {}
+          });
+        }
+      }
+
+      if (btnTouchDescend) {
+        btnTouchDescend.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          if (descendPointerId !== null) return;
+          descendPointerId = e.pointerId;
+          virtualInput.descendHeld = true;
+          virtualInput.descendJustPressed = true;
+          btnTouchDescend.classList.add("is-active");
+          try {
+            btnTouchDescend.setPointerCapture(e.pointerId);
+          } catch (_) {}
+        });
+        for (const evName of ["pointerup", "pointercancel"]) {
+          btnTouchDescend.addEventListener(evName, (e) => {
+            if (e.pointerId !== descendPointerId) return;
+            descendPointerId = null;
+            virtualInput.descendHeld = false;
+            btnTouchDescend.classList.remove("is-active");
+            try {
+              if (btnTouchDescend.hasPointerCapture(e.pointerId)) {
+                btnTouchDescend.releasePointerCapture(e.pointerId);
+              }
+            } catch (_) {}
+          });
+        }
+      }
+
+      if (btnTouchFly) {
+        btnTouchFly.addEventListener("click", () => {
+          pushAction({ type: "toggleFlight" }, btnTouchFly);
+        });
+      }
+
+      if (btnTimePlay) {
+        btnTimePlay.addEventListener("click", () => {
+          currentDayRunning = !currentDayRunning;
+          syncTimeUi(currentDayTick, currentDayRunning);
+          pushAction({ type: "toggleTimeRunning" }, btnTimePlay);
+        });
+      }
+
+      if (elTimeSlider) {
+        elTimeSlider.addEventListener("focus", () => {
+          exitPointerLockSafe();
+        });
+        elTimeSlider.addEventListener("pointerdown", () => {
+          isScrubbingTime = true;
+          exitPointerLockSafe();
+        });
+        elTimeSlider.addEventListener("input", () => {
+          const tick = Number(elTimeSlider.value) || 0;
+          currentDayTick = tick;
+          syncTimeUi(currentDayTick, currentDayRunning);
+          queueSetTimeTick(tick);
+        });
+        const finishScrub = () => {
+          isScrubbingTime = false;
+          elTimeSlider.blur();
+          elCanvas.focus();
+        };
+        elTimeSlider.addEventListener("change", finishScrub);
+        elTimeSlider.addEventListener("pointerup", finishScrub);
+        elTimeSlider.addEventListener("pointercancel", finishScrub);
+      }
+
+      for (const presetBtn of document.querySelectorAll("button[data-time-tick]")) {
+        presetBtn.addEventListener("click", () => {
+          const tick = Number(presetBtn.getAttribute("data-time-tick")) || 0;
+          currentDayTick = tick;
+          syncTimeUi(currentDayTick, currentDayRunning);
+          queueSetTimeTick(tick);
+          presetBtn.blur();
+          elCanvas.focus();
+        });
+      }
+
+      if (btnTouch) {
+        btnTouch.addEventListener("click", () => {
+          setTouchControlsEnabled(!touchControlsEnabled);
+          btnTouch.blur();
+          elCanvas.focus();
+        });
+      }
 
       btnPairAssist.addEventListener("click", () => {
         btnPairAssist.blur();
@@ -607,10 +1087,7 @@
 
       btnCollapse.addEventListener("click", () => {
         hudCollapsed = !hudCollapsed;
-        elHudDetail.hidden = hudCollapsed;
-        elHudChat.hidden = hudCollapsed;
-        elHudRight.hidden = hudCollapsed;
-        btnCollapse.textContent = hudCollapsed ? t("btnExpand") : t("btnCollapse");
+        syncPanelVisibility();
         btnCollapse.blur();
       });
 
@@ -642,6 +1119,24 @@
       window.__mcRemoteDrainActions = () => {
         if (actionQueue.length === 0) return "[]";
         return JSON.stringify(actionQueue.splice(0, actionQueue.length));
+      };
+
+      window.__mcRemoteConsumeVirtualInput = () => {
+        const snap = {
+          forward: virtualInput.forward,
+          right: virtualInput.right,
+          jumpHeld: virtualInput.jumpHeld,
+          jumpJustPressed: virtualInput.jumpJustPressed,
+          descendHeld: virtualInput.descendHeld,
+          descendJustPressed: virtualInput.descendJustPressed,
+          lookDx: virtualInput.lookDx,
+          lookDy: virtualInput.lookDy,
+        };
+        virtualInput.jumpJustPressed = false;
+        virtualInput.descendJustPressed = false;
+        virtualInput.lookDx = 0;
+        virtualInput.lookDy = 0;
+        return JSON.stringify(snap);
       };
 
       function statusTextForKey(statusKey) {
@@ -739,6 +1234,19 @@
         const blocksPart = t("blocksCount", { count: vm.blocksCount });
         elStatusLine.textContent = `${statusTextForKey(vm.statusKey)} | ${streamPart} | ${blocksPart} | ${movePart}`;
         elCrosshair.classList.toggle("locked", Boolean(vm.pointerLocked));
+        if (typeof vm.dayTick === "number") {
+          currentDayTick = vm.dayTick;
+        }
+        if (typeof vm.dayRunning === "boolean") {
+          currentDayRunning = vm.dayRunning;
+        }
+        syncTimeUi(currentDayTick, currentDayRunning);
+        if (btnTouchFly) {
+          btnTouchFly.setAttribute("aria-pressed", String(Boolean(vm.isFlying)));
+        }
+        if (btnTouchDescend) {
+          btnTouchDescend.classList.toggle("is-muted", !vm.isFlying);
+        }
 
         const entries = Array.isArray(vm.chatEntries) ? vm.chatEntries : [];
         const lastSerialized = entries.length ? JSON.stringify(entries[entries.length - 1]) : "";
@@ -837,7 +1345,7 @@
         let tFetchEnd = t0;
         try {
           elLoadingStatus.textContent = t("loadingDownloadingWasm");
-          const wasmResp = await fetch("./dist/bevy-app_bg.wasm");
+          const wasmResp = await fetch("./dist/bevy-app_bg.wasm", { cache: "no-cache" });
           if (!wasmResp.ok) {
             throw new Error(
               t("wasmFetchFailed", {
@@ -910,6 +1418,10 @@
           perfState.wasmInitMs = Math.max(0, Math.round(tReady - tFetchEnd));
 
           if (elHudOverlay) elHudOverlay.hidden = false;
+          const isCoarseTouch =
+            (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
+            (navigator.maxTouchPoints > 0 && window.innerWidth <= 1024);
+          setTouchControlsEnabled(isCoarseTouch);
           if (showPerfBadge && elPerfBadge) {
             elPerfBadge.hidden = false;
             elPerfBadge.textContent = `load: ${(perfState.totalReadyMs / 1000).toFixed(2)}s`;

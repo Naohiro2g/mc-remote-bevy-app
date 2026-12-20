@@ -17,8 +17,8 @@ use sync_core::walker::{
 };
 use sync_core::world::RaycastHit;
 
-use crate::hud_bridge::{is_web_chat_focused, is_web_pointer_locked};
-use crate::scene::{ChatState, WorldRenderState};
+use crate::hud_bridge::{consume_virtual_input, is_web_chat_focused, is_web_pointer_locked};
+use crate::scene::{ChatState, DayNightState, WorldRenderState};
 
 const MOUSE_SENSITIVITY_DEG_PER_PX: f32 = 0.16;
 
@@ -73,16 +73,23 @@ pub fn walker_input_and_move_system(
     #[cfg(not(target_arch = "wasm32"))] mut key_events: MessageReader<KeyboardInput>,
     render_state: Res<WorldRenderState>,
     mut chat_state: ResMut<ChatState>,
+    mut day_night: ResMut<DayNightState>,
     mut walker: ResMut<PlayerWalker>,
     mut cursor_query: Query<&mut CursorOptions, With<PrimaryWindow>>,
     mut camera_query: Query<&mut Transform, With<MainCamera>>,
 ) {
     let now = time.elapsed_secs_f64();
     let dt = time.delta_secs();
+    let virt = consume_virtual_input();
 
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (&mouse_buttons, &mut cursor_query, &mut chat_state);
+        let _ = (
+            &mouse_buttons,
+            &mut cursor_query,
+            &mut chat_state,
+            &mut day_night,
+        );
         walker.pointer_locked = is_web_pointer_locked();
         walker.is_typing_chat = is_web_chat_focused();
     }
@@ -121,6 +128,13 @@ pub fn walker_input_and_move_system(
             walker
                 .state
                 .apply_mouse_delta(delta.x, delta.y, MOUSE_SENSITIVITY_DEG_PER_PX);
+        }
+        if virt.look_dx.abs() > 1e-4 || virt.look_dy.abs() > 1e-4 {
+            walker.state.apply_mouse_delta(
+                virt.look_dx,
+                virt.look_dy,
+                MOUSE_SENSITIVITY_DEG_PER_PX,
+            );
         }
 
         if keys.just_pressed(KeyCode::KeyR) {
@@ -166,6 +180,20 @@ pub fn walker_input_and_move_system(
             if keys.just_pressed(KeyCode::KeyV) {
                 walker.state.is_fast_speed = !walker.state.is_fast_speed;
             }
+            if keys.just_pressed(KeyCode::KeyP) {
+                day_night.state.toggle_running();
+                day_night.force_shadow_sync = true;
+            }
+            if keys.just_pressed(KeyCode::BracketLeft) {
+                let next = day_night.state.tick - 1_000.0;
+                day_night.state.set_tick(next);
+                day_night.force_shadow_sync = true;
+            }
+            if keys.just_pressed(KeyCode::BracketRight) {
+                let next = day_night.state.tick + 1_000.0;
+                day_night.state.set_tick(next);
+                day_night.force_shadow_sync = true;
+            }
         }
 
         let mut forward = 0.0_f32;
@@ -175,6 +203,8 @@ pub fn walker_input_and_move_system(
         if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
             forward -= 1.0;
         }
+        forward = (forward + virt.forward).clamp(-1.0, 1.0);
+
         let mut right = 0.0_f32;
         if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
             right += 1.0;
@@ -182,15 +212,19 @@ pub fn walker_input_and_move_system(
         if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
             right -= 1.0;
         }
+        right = (right + virt.right).clamp(-1.0, 1.0);
 
         let input = WalkerInput {
             forward,
             right,
-            jump_held: keys.pressed(KeyCode::Space),
-            jump_just_pressed: keys.just_pressed(KeyCode::Space),
-            descend_held: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+            jump_held: keys.pressed(KeyCode::Space) || virt.jump_held,
+            jump_just_pressed: keys.just_pressed(KeyCode::Space) || virt.jump_just_pressed,
+            descend_held: keys.pressed(KeyCode::ShiftLeft)
+                || keys.pressed(KeyCode::ShiftRight)
+                || virt.descend_held,
             descend_just_pressed: keys.just_pressed(KeyCode::ShiftLeft)
-                || keys.just_pressed(KeyCode::ShiftRight),
+                || keys.just_pressed(KeyCode::ShiftRight)
+                || virt.descend_just_pressed,
         };
 
         walker.state.step(&render_state.world, input, dt, now);

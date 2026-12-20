@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Invalid pairing code format (NNN-NNN).",
   "pairReasonInvalidCode": "Invalid pairing code.",
   "pairReasonNotFound": "No matching pairing code was found.",
-  "pairReasonDefault": "Pairing could not be approved."
+  "pairReasonDefault": "Pairing could not be approved.",
+  "btnTouchOn": "Touch: ON",
+  "btnTouchOff": "Touch: OFF",
+  "touchMoveForward": "Move forward",
+  "touchMoveBack": "Move backward",
+  "touchMoveLeft": "Move left",
+  "touchMoveRight": "Move right",
+  "touchJumpUp": "Jump / Ascend",
+  "touchDescend": "Descend",
+  "touchFly": "Fly",
+  "timeSliderAria": "Time of day (0-23999)",
+  "timePauseAria": "Pause time cycle",
+  "timePlayAria": "Resume time cycle",
+  "timeMorning": "Morning",
+  "timeNoon": "Noon",
+  "timeSunset": "Sunset",
+  "timeNight": "Night"
 }

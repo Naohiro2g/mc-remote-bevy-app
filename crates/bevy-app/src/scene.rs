@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, VecDeque};
 
+use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod};
 use bevy::prelude::*;
 use sync_core::coords::{
     Int3, PLOT_COUNT, box_center_and_size, compass_azimuth_deg, compass_dir_index, floor_cell,
@@ -10,6 +11,7 @@ use sync_core::coords::{
 use sync_core::protocol::{
     ClientMessage, ServerMessage, parse_server_message, sanitize_chat_message,
 };
+use sync_core::sky::DayTimeState;
 use sync_core::world::{BlockKind, BoxId, WorldBox, WorldDiff, WorldState};
 
 use crate::config::AppConfig;
@@ -25,6 +27,42 @@ use crate::walker::{MainCamera, PlayerWalker};
 const HIGHLIGHT_DURATION_SECS: f32 = 0.5;
 const MAX_CHAT_LOG_LINES: usize = 80;
 const DEFAULT_DISPLAY_ORIGIN: Int3 = Int3::new(100, 0, 100);
+const CELESTIAL_SKY_DISTANCE: f32 = 420.0;
+const NIGHT_GLOW_LIGHT_COUNT: usize = 6;
+const NIGHT_GLOW_LIGHT_RADIUS: f32 = 26.0;
+
+#[derive(Resource)]
+pub struct DayNightState {
+    pub state: DayTimeState,
+    pub last_applied_night: f32,
+    pub last_shadow_tick: f32,
+    pub force_shadow_sync: bool,
+}
+
+impl Default for DayNightState {
+    fn default() -> Self {
+        Self {
+            state: DayTimeState::new(),
+            last_applied_night: -1.0,
+            last_shadow_tick: -1.0,
+            force_shadow_sync: true,
+        }
+    }
+}
+
+#[derive(Component)]
+pub struct PrimaryCelestialLight;
+
+#[derive(Component)]
+pub struct SunDisc;
+
+#[derive(Component)]
+pub struct MoonDisc;
+
+#[derive(Component)]
+pub struct NightGlowLight {
+    pub slot: usize,
+}
 
 #[derive(Resource)]
 pub struct WorldRenderState {
@@ -103,25 +141,78 @@ pub fn setup_scene(
     let palette = BlockPalette::build(&mut images, &mut materials);
     let mut mesh_cache = BoxMeshCache::default();
 
-    // Camera uses Bevy default FOV; positioned at plot 8 south side looking north (-Z).
+    // Camera uses Bevy default FOV; positioned at plot 18 south side looking north (-Z).
     let mut cam_transform = Transform::default();
     walker.sync_camera_transform(&mut cam_transform);
-    commands.spawn((Camera3d::default(), cam_transform, MainCamera));
+    commands.spawn((
+        Camera3d::default(),
+        cam_transform,
+        ShadowFilteringMethod::Gaussian,
+        MainCamera,
+    ));
 
-    // Directional sunlight matching Demo sun angle.
+    #[cfg(target_arch = "wasm32")]
+    let cascade_config = CascadeShadowConfigBuilder {
+        num_cascades: 1,
+        maximum_distance: 200.0,
+        ..default()
+    }
+    .build();
+    #[cfg(not(target_arch = "wasm32"))]
+    let cascade_config = CascadeShadowConfigBuilder {
+        first_cascade_far_bound: 20.0,
+        maximum_distance: 200.0,
+        ..default()
+    }
+    .build();
+
+    // Directional sun/moon light updated at 1s shadow steps during DayNightState playback.
     commands.spawn((
         DirectionalLight {
-            illuminance: 12_000.0,
+            illuminance: 10_200.0,
             shadow_maps_enabled: true,
+            shadow_depth_bias: 0.03,
+            shadow_normal_bias: 1.8,
             ..default()
         },
-        Transform::from_xyz(100.0, 160.0, 100.0).with_rotation(Quat::from_euler(
-            EulerRot::YXZ,
-            -0.52,
-            -0.84,
-            0.0,
-        )),
+        cascade_config,
+        Transform::from_xyz(100.0, 160.0, 100.0).looking_at(Vec3::ZERO, Vec3::Y),
+        PrimaryCelestialLight,
     ));
+
+    // Minecraft-inspired square sun & moon billboards anchored around the camera.
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(42.0, 42.0, 2.0))),
+        MeshMaterial3d(palette.sun.clone()),
+        Transform::default(),
+        Visibility::Visible,
+        NotShadowCaster,
+        SunDisc,
+    ));
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(34.0, 34.0, 2.0))),
+        MeshMaterial3d(palette.moon.clone()),
+        Transform::default(),
+        Visibility::Hidden,
+        NotShadowCaster,
+        MoonDisc,
+    ));
+
+    // Bounded pool of unshadowed PointLights attached to nearby luminous blocks at night.
+    for slot in 0..NIGHT_GLOW_LIGHT_COUNT {
+        commands.spawn((
+            PointLight {
+                color: Color::srgb(0.76, 0.96, 0.92),
+                intensity: 0.0,
+                range: 20.0,
+                radius: 0.4,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::default(),
+            NightGlowLight { slot },
+        ));
+    }
 
     spawn_plot_guides(&mut commands, &mut meshes, &palette);
 
@@ -131,6 +222,7 @@ pub fn setup_scene(
             MeshMaterial3d(palette.highlight.clone()),
             Transform::default(),
             Visibility::Hidden,
+            NotShadowCaster,
             PlacementHighlight,
         ))
         .id();
@@ -196,6 +288,7 @@ pub fn sync_world_system(
     mut transport: NonSendMut<SyncTransport>,
     mut render_state: ResMut<WorldRenderState>,
     mut chat_state: ResMut<ChatState>,
+    mut day_night: ResMut<DayNightState>,
     mut walker: ResMut<PlayerWalker>,
     mut highlight: ResMut<HighlightState>,
     mut highlight_query: Query<(&mut Transform, &mut Visibility), With<PlacementHighlight>>,
@@ -355,6 +448,18 @@ pub fn sync_world_system(
             HudAction::ToggleHighlight => {
                 toggle_highlight(&mut highlight, &mut highlight_query);
             }
+            HudAction::ToggleFlight => {
+                walker.state.is_flying = !walker.state.is_flying;
+                walker.state.vertical_speed = 0.0;
+            }
+            HudAction::ToggleTimeRunning => {
+                day_night.state.toggle_running();
+                day_night.force_shadow_sync = true;
+            }
+            HudAction::SetTimeTick { tick } => {
+                day_night.state.set_tick(tick);
+                day_night.force_shadow_sync = true;
+            }
             HudAction::WarpPlot { index } => {
                 walker.state.warp_to_plot(index);
             }
@@ -472,12 +577,148 @@ pub fn update_highlight_system(
     }
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn update_sky_and_glow_system(
+    time: Res<Time>,
+    render_state: Res<WorldRenderState>,
+    walker: Res<PlayerWalker>,
+    palette: Res<BlockPalette>,
+    mut day_night: ResMut<DayNightState>,
+    mut clear_color: ResMut<ClearColor>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut dir_light_query: Query<
+        (&mut DirectionalLight, &mut Transform),
+        With<PrimaryCelestialLight>,
+    >,
+    mut sun_query: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<SunDisc>,
+            Without<PrimaryCelestialLight>,
+            Without<MoonDisc>,
+            Without<NightGlowLight>,
+        ),
+    >,
+    mut moon_query: Query<
+        (&mut Transform, &mut Visibility),
+        (
+            With<MoonDisc>,
+            Without<PrimaryCelestialLight>,
+            Without<SunDisc>,
+            Without<NightGlowLight>,
+        ),
+    >,
+    mut glow_lights: Query<
+        (&NightGlowLight, &mut PointLight, &mut Transform),
+        (
+            Without<PrimaryCelestialLight>,
+            Without<SunDisc>,
+            Without<MoonDisc>,
+        ),
+    >,
+) {
+    day_night.state.step(time.delta_secs());
+    let sample = day_night.state.sample();
+
+    clear_color.0 = Color::srgb(sample.sky_rgb[0], sample.sky_rgb[1], sample.sky_rgb[2]);
+    ambient.color = Color::srgb(
+        sample.ambient_rgb[0],
+        sample.ambient_rgb[1],
+        sample.ambient_rgb[2],
+    );
+    ambient.brightness = sample.ambient_brightness;
+
+    let elev_rad = sync_core::sky::CULMINATION_ALTITUDE_DEG.to_radians();
+    // Orbital plane normal avoids azimuthal shadow-map texel rotation near solar noon.
+    let orbit_pole_up = Vec3::new(0.0, elev_rad.cos(), -elev_rad.sin());
+
+    let shadow_tick = sync_core::sky::quantize_shadow_tick(
+        day_night.state.tick,
+        day_night.state.is_running && !day_night.force_shadow_sync,
+    );
+    let update_shadow_dir =
+        day_night.force_shadow_sync || (shadow_tick - day_night.last_shadow_tick).abs() >= 0.5;
+
+    if let Ok((mut light, mut tf)) = dir_light_query.single_mut() {
+        light.illuminance = sample.light_illuminance;
+        light.color = Color::srgb(
+            sample.light_rgb[0],
+            sample.light_rgb[1],
+            sample.light_rgb[2],
+        );
+        if update_shadow_dir {
+            let shadow_sample = sync_core::sky::sample_sky(shadow_tick);
+            let light_dir = Vec3::new(
+                shadow_sample.light_dir.x,
+                shadow_sample.light_dir.y,
+                shadow_sample.light_dir.z,
+            );
+            *tf = Transform::from_translation(light_dir * 200.0)
+                .looking_at(Vec3::ZERO, orbit_pole_up);
+            day_night.last_shadow_tick = shadow_tick;
+            day_night.force_shadow_sync = false;
+        }
+    }
+
+    let eye = walker.state.eye_position();
+    let eye_vec = Vec3::new(eye.x, eye.y, eye.z);
+    let sun_dir = Vec3::new(sample.sun_dir.x, sample.sun_dir.y, sample.sun_dir.z);
+    let moon_dir = Vec3::new(sample.moon_dir.x, sample.moon_dir.y, sample.moon_dir.z);
+
+    if let Ok((mut tf, mut vis)) = sun_query.single_mut() {
+        if sun_dir.y > -0.18 {
+            *vis = Visibility::Visible;
+            let pos = eye_vec + sun_dir * CELESTIAL_SKY_DISTANCE;
+            *tf = Transform::from_translation(pos).looking_at(eye_vec, orbit_pole_up);
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    if let Ok((mut tf, mut vis)) = moon_query.single_mut() {
+        if moon_dir.y > -0.18 {
+            *vis = Visibility::Visible;
+            let pos = eye_vec + moon_dir * CELESTIAL_SKY_DISTANCE;
+            *tf = Transform::from_translation(pos).looking_at(eye_vec, orbit_pole_up);
+        } else {
+            *vis = Visibility::Hidden;
+        }
+    }
+
+    if (day_night.last_applied_night - sample.night_factor).abs() > 0.01 {
+        day_night.last_applied_night = sample.night_factor;
+        palette.update_night_glow(&mut materials, sample.night_factor, sample.emissive_boost);
+    }
+
+    let anchors = if sample.night_factor > 0.05 {
+        render_state.world.nearby_luminous_points(
+            eye,
+            NIGHT_GLOW_LIGHT_RADIUS,
+            NIGHT_GLOW_LIGHT_COUNT,
+        )
+    } else {
+        Vec::new()
+    };
+    let glow_intensity = 34_000.0 * sample.night_factor;
+
+    for (glow, mut light, mut tf) in &mut glow_lights {
+        if let Some(pos) = anchors.get(glow.slot) {
+            light.intensity = glow_intensity;
+            tf.translation = Vec3::new(pos.x, pos.y, pos.z);
+        } else {
+            light.intensity = 0.0;
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn update_hud_system(
     config: Res<AppConfig>,
     transport: NonSend<SyncTransport>,
     render_state: Res<WorldRenderState>,
     chat_state: Res<ChatState>,
+    day_night: Res<DayNightState>,
     walker: Res<PlayerWalker>,
     highlight: Res<HighlightState>,
     mut hud_cache: ResMut<HudCache>,
@@ -523,6 +764,13 @@ pub fn update_hud_system(
     let dir_idx = compass_dir_index(azimuth_deg);
     let status = transport.status();
 
+    let raw_tick = day_night.state.tick_u32();
+    let day_tick = if day_night.state.is_running {
+        (raw_tick / 20) * 20
+    } else {
+        raw_tick
+    };
+
     let vm = HudViewModel {
         target_mode: walker.hud_target_mode,
         abs_text,
@@ -540,6 +788,8 @@ pub fn update_hud_system(
         highlight_enabled: highlight.enabled,
         pointer_locked: walker.pointer_locked,
         has_last_placed_cell: render_state.world.last_placed_cell.is_some(),
+        day_tick,
+        day_running: day_night.state.is_running,
         chat_entries: chat_state.entries.iter().cloned().collect(),
     };
 
@@ -650,6 +900,7 @@ fn spawn_world_box(
                 Mesh3d(top_mesh),
                 MeshMaterial3d(top_mat),
                 Transform::from_xyz(0.0, top_offset_y, 0.0),
+                NotShadowCaster,
             ));
         });
     }
@@ -677,30 +928,35 @@ fn spawn_plot_guides(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette
             Mesh3d(pos_x_mesh.clone()),
             MeshMaterial3d(palette.guide_solid.clone()),
             Transform::from_xyz(ox + 24.25, oy, oz),
+            NotShadowCaster,
         ));
         // -X dotted
         commands.spawn((
             Mesh3d(neg_x_mesh.clone()),
             MeshMaterial3d(palette.guide_dotted.clone()),
             Transform::from_xyz(ox - 24.25, oy, oz),
+            NotShadowCaster,
         ));
         // +Z solid
         commands.spawn((
             Mesh3d(pos_z_mesh.clone()),
             MeshMaterial3d(palette.guide_solid.clone()),
             Transform::from_xyz(ox, oy, oz + 24.25),
+            NotShadowCaster,
         ));
         // -Z dotted
         commands.spawn((
             Mesh3d(neg_z_mesh.clone()),
             MeshMaterial3d(palette.guide_dotted.clone()),
             Transform::from_xyz(ox, oy, oz - 24.25),
+            NotShadowCaster,
         ));
         // +Y dotted
         commands.spawn((
             Mesh3d(pos_y_mesh.clone()),
             MeshMaterial3d(palette.guide_dotted.clone()),
             Transform::from_xyz(ox, oy + 32.975 * 0.5, oz),
+            NotShadowCaster,
         ));
     }
 }

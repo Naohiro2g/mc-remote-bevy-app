@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Format de code invalide (NNN-NNN).",
   "pairReasonInvalidCode": "Code d'appairage invalide.",
   "pairReasonNotFound": "Aucun code d'appairage correspondant trouvé.",
-  "pairReasonDefault": "L'appairage n'a pas pu être approuvé."
+  "pairReasonDefault": "L'appairage n'a pas pu être approuvé.",
+  "btnTouchOn": "Tactile : OUI",
+  "btnTouchOff": "Tactile : NON",
+  "touchMoveForward": "Avancer",
+  "touchMoveBack": "Reculer",
+  "touchMoveLeft": "Aller à gauche",
+  "touchMoveRight": "Aller à droite",
+  "touchJumpUp": "Sauter / Monter",
+  "touchDescend": "Descendre",
+  "touchFly": "Voler",
+  "timeSliderAria": "Heure du jour (0-23999)",
+  "timePauseAria": "Mettre le temps en pause",
+  "timePlayAria": "Reprendre le temps",
+  "timeMorning": "Matin",
+  "timeNoon": "Midi",
+  "timeSunset": "Soir",
+  "timeNight": "Nuit"
 }

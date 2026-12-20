@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "配對碼格式不正確 (NNN-NNN)。",
   "pairReasonInvalidCode": "配對碼無效。",
   "pairReasonNotFound": "找不到相符的配對碼。",
-  "pairReasonDefault": "無法核准配對。"
+  "pairReasonDefault": "無法核准配對。",
+  "btnTouchOn": "觸控:開",
+  "btnTouchOff": "觸控:關",
+  "touchMoveForward": "前進",
+  "touchMoveBack": "後退",
+  "touchMoveLeft": "向左移動",
+  "touchMoveRight": "向右移動",
+  "touchJumpUp": "跳躍 / 上升",
+  "touchDescend": "下降",
+  "touchFly": "飛行",
+  "timeSliderAria": "時間 (0-23999)",
+  "timePauseAria": "暫停時間流動",
+  "timePlayAria": "恢復時間流動",
+  "timeMorning": "早晨",
+  "timeNoon": "正午",
+  "timeSunset": "黃昏",
+  "timeNight": "夜晚"
 }

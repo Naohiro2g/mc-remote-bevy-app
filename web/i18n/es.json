@@ -68,5 +68,21 @@
   "pairReasonInvalidFormat": "Formato de código no válido (NNN-NNN).",
   "pairReasonInvalidCode": "Código de emparejamiento no válido.",
   "pairReasonNotFound": "No se encontró ningún código de emparejamiento coincidente.",
-  "pairReasonDefault": "No se pudo aprobar el emparejamiento."
+  "pairReasonDefault": "No se pudo aprobar el emparejamiento.",
+  "btnTouchOn": "Táctil: SÍ",
+  "btnTouchOff": "Táctil: NO",
+  "touchMoveForward": "Avanzar",
+  "touchMoveBack": "Retroceder",
+  "touchMoveLeft": "Mover a la izquierda",
+  "touchMoveRight": "Mover a la derecha",
+  "touchJumpUp": "Saltar / Subir",
+  "touchDescend": "Bajar",
+  "touchFly": "Volar",
+  "timeSliderAria": "Hora del día (0-23999)",
+  "timePauseAria": "Pausar el tiempo",
+  "timePlayAria": "Reanudar el tiempo",
+  "timeMorning": "Mañana",
+  "timeNoon": "Mediodía",
+  "timeSunset": "Atardecer",
+  "timeNight": "Noche"
 }
