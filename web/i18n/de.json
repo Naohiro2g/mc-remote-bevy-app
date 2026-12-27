@@ -53,7 +53,7 @@
   "hintMove": "Bewegen: WASD/Pfeile / Sprung: Leertaste / Reset: R",
   "hintFly": "Flug: Leertaste×2 (Hoch: Leertaste, Runter: Umschalt) Landen: Umschalt×2",
   "hintChatToggle": "Chat: T oder / | Modus (Beine⇔Ziel): Q×2",
-  "chatWelcome": "Willkommen! Bevy Web-App (.NET-Sandbox-Viewer)",
+  "chatWelcome": "Willkommen! Bevy Web-App (.NET-Sandbox-Viewer) (v{version})",
   "chatSyncConnectFailed": "[Sync] Verbindung fehlgeschlagen ({url}): {detail}",
   "chatSyncConnectErrorDefault": "Verbindungsfehler",
   "chatWorldResynced": "[Sync] Welt neu synchronisiert ({count} Regionen)",
@@ -84,5 +84,14 @@
   "timeMorning": "Morgen",
   "timeNoon": "Mittag",
   "timeSunset": "Abend",
-  "timeNight": "Nacht"
+  "timeNight": "Nacht",
+  "btnFogOn": "Nebel: AN",
+  "btnFogOff": "Nebel: AUS",
+  "fogStartLabel": "Start",
+  "fogEndLabel": "Ende",
+  "fogStartAria": "Nebel-Startdistanz (m)",
+  "fogEndAria": "Nebel-Enddistanz (m)",
+  "fogResetAria": "Nebel auf 160–300m zurücksetzen",
+  "btnShadowOn": "Schatten: AN",
+  "btnShadowOff": "Schatten: AUS"
 }

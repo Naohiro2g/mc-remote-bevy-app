@@ -17,6 +17,86 @@ pub const TICK_NOON: f32 = 6_000.0;
 pub const TICK_SUNSET: f32 = 12_000.0;
 pub const TICK_NIGHT: f32 = 18_000.0;
 
+pub const DEFAULT_FOG_START: f32 = 160.0;
+pub const DEFAULT_FOG_END: f32 = 300.0;
+pub const MIN_FOG_START: f32 = 20.0;
+pub const MAX_FOG_START: f32 = 600.0;
+pub const MIN_FOG_END: f32 = 40.0;
+pub const MAX_FOG_END: f32 = 800.0;
+pub const MIN_FOG_SPAN: f32 = 20.0;
+
+/// Linear distance-fog parameters for the viewer camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FogConfig {
+    pub enabled: bool,
+    pub start: f32,
+    pub end: f32,
+}
+
+impl Default for FogConfig {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl FogConfig {
+    pub fn new() -> Self {
+        Self {
+            enabled: true,
+            start: DEFAULT_FOG_START,
+            end: DEFAULT_FOG_END,
+        }
+    }
+
+    pub fn with_distances(enabled: bool, start: f32, end: f32) -> Self {
+        let clamped_start = if start.is_finite() {
+            start.clamp(MIN_FOG_START, MAX_FOG_START)
+        } else {
+            DEFAULT_FOG_START
+        };
+        let mut clamped_end = if end.is_finite() {
+            end.clamp(MIN_FOG_END, MAX_FOG_END)
+        } else {
+            DEFAULT_FOG_END
+        };
+        if clamped_end < clamped_start + MIN_FOG_SPAN {
+            clamped_end = (clamped_start + MIN_FOG_SPAN).min(MAX_FOG_END);
+        }
+        let clamped_start = if clamped_start > clamped_end - MIN_FOG_SPAN {
+            (clamped_end - MIN_FOG_SPAN).max(MIN_FOG_START)
+        } else {
+            clamped_start
+        };
+        Self {
+            enabled,
+            start: clamped_start,
+            end: clamped_end,
+        }
+    }
+
+    pub fn set_range(&mut self, start: f32, end: f32) {
+        let clamped = Self::with_distances(self.enabled, start, end);
+        self.start = clamped.start;
+        self.end = clamped.end;
+    }
+
+    pub fn toggle_enabled(&mut self) {
+        self.enabled = !self.enabled;
+    }
+
+    pub fn reset_defaults(&mut self) {
+        *self = Self::new();
+    }
+
+    pub fn start_u32(&self) -> u32 {
+        self.start.round() as u32
+    }
+
+    pub fn end_u32(&self) -> u32 {
+        self.end.round() as u32
+    }
+}
+
 /// Wraps any tick value cleanly into `[0.0, 24000.0)`.
 pub fn wrap_tick(tick: f32) -> f32 {
     if !tick.is_finite() {
@@ -301,5 +381,37 @@ mod tests {
         assert!((quantize_shadow_tick(1_019.9, true) - 1_000.0).abs() < 1e-4);
         assert!((quantize_shadow_tick(1_020.0, true) - 1_020.0).abs() < 1e-4);
         assert!((quantize_shadow_tick(1_013.5, false) - 1_013.5).abs() < 1e-4);
+    }
+
+    #[test]
+    fn fog_config_clamps_bounds_and_enforces_min_span() {
+        let def = FogConfig::new();
+        assert!(def.enabled);
+        assert_eq!(def.start_u32(), 160);
+        assert_eq!(def.end_u32(), 300);
+
+        let clamped = FogConfig::with_distances(true, 5.0, 1200.0);
+        assert_eq!(clamped.start_u32(), MIN_FOG_START as u32);
+        assert_eq!(clamped.end_u32(), MAX_FOG_END as u32);
+
+        let overlap = FogConfig::with_distances(true, 260.0, 200.0);
+        assert_eq!(overlap.start_u32(), 260);
+        assert_eq!(overlap.end_u32(), 280);
+        assert!(overlap.end - overlap.start >= MIN_FOG_SPAN);
+
+        let mut fog = FogConfig::with_distances(false, f32::NAN, f32::INFINITY);
+        assert!(!fog.enabled);
+        assert_eq!(fog.start_u32(), DEFAULT_FOG_START as u32);
+        assert_eq!(fog.end_u32(), DEFAULT_FOG_END as u32);
+
+        fog.set_range(120.0, 240.0);
+        assert!(!fog.enabled);
+        assert_eq!(fog.start_u32(), 120);
+        assert_eq!(fog.end_u32(), 240);
+
+        fog.toggle_enabled();
+        assert!(fog.enabled);
+        fog.reset_defaults();
+        assert_eq!(fog, FogConfig::new());
     }
 }

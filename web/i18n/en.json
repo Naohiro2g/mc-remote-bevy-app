@@ -53,7 +53,7 @@
   "hintMove": "Move: WASD/Arrows / Jump: Space / Reset: R",
   "hintFly": "Fly: Space×2 (Up: Space, Down: Shift) Land: Shift×2",
   "hintChatToggle": "Chat: T or / | Mode (Legs⇔Target): Q×2",
-  "chatWelcome": "Welcome! Bevy Web App (.NET Sandbox viewer)",
+  "chatWelcome": "Welcome! Bevy Web App (.NET Sandbox viewer) (v{version})",
   "chatSyncConnectFailed": "[Sync] Connection failed ({url}): {detail}",
   "chatSyncConnectErrorDefault": "Connection error",
   "chatWorldResynced": "[Sync] World resynced ({count} regions)",
@@ -84,5 +84,14 @@
   "timeMorning": "Morning",
   "timeNoon": "Noon",
   "timeSunset": "Sunset",
-  "timeNight": "Night"
+  "timeNight": "Night",
+  "btnFogOn": "Fog: ON",
+  "btnFogOff": "Fog: OFF",
+  "fogStartLabel": "Start",
+  "fogEndLabel": "End",
+  "fogStartAria": "Fog start distance (m)",
+  "fogEndAria": "Fog end distance (m)",
+  "fogResetAria": "Reset fog to 160–300m",
+  "btnShadowOn": "Shadows: ON",
+  "btnShadowOff": "Shadows: OFF"
 }

@@ -1,4 +1,4 @@
-name: Release Web Pre-release
+name: Release Web
 
 on:
   push:
@@ -18,7 +18,7 @@ env:
 
 jobs:
   release-web:
-    name: Build and package Bevy Web pre-release
+    name: Build and package Bevy Web release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -92,7 +92,7 @@ jobs:
             release-dist/bevy-app-web.zip
             release-dist/bevy-app-web.manifest.json
 
-      - name: Create GitHub Pre-release
+      - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -100,8 +100,14 @@ jobs:
           set -euo pipefail
           zip_sha="$(sha256sum release-dist/bevy-app-web.zip | awk '{print $1}')"
           manifest_sha="$(sha256sum release-dist/bevy-app-web.manifest.json | awk '{print $1}')"
+          release_kind="Pre-release"
+          prerelease_flag="--prerelease"
+          if [[ "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            release_kind="Release"
+            prerelease_flag=""
+          fi
           cat > release-dist/release-notes.md <<EOF
-          Advance deploy pre-release archive (${GITHUB_SHA}).
+          Bevy Web App ${GITHUB_REF_NAME} ${release_kind} archive (${GITHUB_SHA}).
 
           - \`bevy-app-web.zip\` SHA-256: \`${zip_sha}\`
           - \`bevy-app-web.manifest.json\` SHA-256: \`${manifest_sha}\`
@@ -110,6 +116,6 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             release-dist/bevy-app-web.zip \
             release-dist/bevy-app-web.manifest.json \
-            --prerelease \
+            ${prerelease_flag} \
             --title "mc-remote-bevy-app ${GITHUB_REF_NAME}" \
             --notes-file release-dist/release-notes.md

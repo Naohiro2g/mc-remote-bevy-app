@@ -1,7 +1,10 @@
 //! `/ws/sync` URL resolution and `viewerId` helpers.
 
+use crate::sky::FogConfig;
+
 pub const DEFAULT_NATIVE_WS_URL: &str = "ws://127.0.0.1:5080/ws/sync";
 pub const WEB_VIEWER_ID_STORAGE_KEY: &str = "mc_remote_bevy_viewer_id_v1";
+pub const WEB_SHADOWS_STORAGE_KEY: &str = "mc_remote_bevy_shadows_v1";
 pub const NATIVE_WS_ENV_VAR: &str = "MC_REMOTE_APP_WS_URL";
 pub const APP_CONFIG_DIR_NAME: &str = "mc-remote-bevy-app";
 
@@ -81,10 +84,56 @@ pub fn is_valid_viewer_id(viewer_id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
+/// Parses common boolean toggle strings (`0`/`off`/`false`/`none` or `1`/`on`/`true`).
+pub fn parse_bool_flag(raw: &str) -> Option<bool> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "0" | "off" | "false" | "none" => Some(false),
+        "1" | "on" | "true" => Some(true),
+        _ => None,
+    }
+}
+
+/// Resolves an optional `?shadows=` (or `?shadow=`) query override.
+pub fn resolve_shadows_query(page_search: &str) -> Option<bool> {
+    let raw = extract_query_param(page_search, "shadows")
+        .or_else(|| extract_query_param(page_search, "shadow"))?;
+    parse_bool_flag(&raw)
+}
+
+/// Resolves an optional `?fog=` query override (`off`/`0`, `on`/`1`, or `start,end` / `start-end`).
+pub fn resolve_fog_query(page_search: &str) -> Option<FogConfig> {
+    let raw = extract_query_param(page_search, "fog")?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    match lower.as_str() {
+        "0" | "off" | "false" | "none" => Some(FogConfig {
+            enabled: false,
+            ..FogConfig::new()
+        }),
+        "1" | "on" | "true" => Some(FogConfig::new()),
+        _ => {
+            let (s_raw, e_raw) = trimmed
+                .split_once(',')
+                .or_else(|| trimmed.split_once('-'))?;
+            let start: f32 = s_raw.trim().parse().ok()?;
+            let end: f32 = e_raw.trim().parse().ok()?;
+            if !start.is_finite() || !end.is_finite() {
+                return None;
+            }
+            Some(FogConfig::with_distances(true, start, end))
+        }
+    }
+}
+
 fn extract_query_param(search: &str, key: &str) -> Option<String> {
     let query = search.strip_prefix('?').unwrap_or(search);
     for pair in query.split('&') {
-        let (k, v) = pair.split_once('=')?;
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
         if k == key {
             return Some(percent_decode(v));
         }
@@ -212,5 +261,52 @@ mod tests {
             append_viewer_id_query("ws://127.0.0.1:5080/ws/sync?foo=1", &id),
             format!("ws://127.0.0.1:5080/ws/sync?foo=1&viewerId={id}")
         );
+    }
+
+    #[test]
+    fn resolves_fog_query_overrides() {
+        assert_eq!(resolve_fog_query(""), None);
+        assert_eq!(
+            resolve_fog_query("?fog=off"),
+            Some(FogConfig {
+                enabled: false,
+                ..FogConfig::new()
+            })
+        );
+        assert_eq!(
+            resolve_fog_query("?fog=0"),
+            Some(FogConfig {
+                enabled: false,
+                ..FogConfig::new()
+            })
+        );
+        assert_eq!(resolve_fog_query("?fog=1"), Some(FogConfig::new()));
+        assert_eq!(resolve_fog_query("?fog=160,300"), Some(FogConfig::new()));
+        assert_eq!(
+            resolve_fog_query("?ws=ws%3A%2F%2F127.0.0.1%3A5080%2Fws%2Fsync&fog=120-260"),
+            Some(FogConfig::with_distances(true, 120.0, 260.0))
+        );
+        assert_eq!(resolve_fog_query("?fog=invalid"), None);
+        assert_eq!(resolve_fog_query("?fog=nan,200"), None);
+    }
+
+    #[test]
+    fn resolves_shadows_query_and_bool_flags() {
+        assert_eq!(parse_bool_flag("1"), Some(true));
+        assert_eq!(parse_bool_flag("ON"), Some(true));
+        assert_eq!(parse_bool_flag("true"), Some(true));
+        assert_eq!(parse_bool_flag("0"), Some(false));
+        assert_eq!(parse_bool_flag("Off"), Some(false));
+        assert_eq!(parse_bool_flag("false"), Some(false));
+        assert_eq!(parse_bool_flag("none"), Some(false));
+        assert_eq!(parse_bool_flag("maybe"), None);
+
+        assert_eq!(resolve_shadows_query(""), None);
+        assert_eq!(resolve_shadows_query("?shadows=0"), Some(false));
+        assert_eq!(resolve_shadows_query("?shadow=off"), Some(false));
+        assert_eq!(resolve_shadows_query("?shadows=1"), Some(true));
+        assert_eq!(resolve_shadows_query("?shadow=true"), Some(true));
+        assert_eq!(resolve_shadows_query("?shadows=0&shadow=1"), Some(false));
+        assert_eq!(resolve_shadows_query("?shadows=invalid"), None);
     }
 }

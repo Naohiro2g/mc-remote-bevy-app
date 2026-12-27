@@ -202,7 +202,7 @@ def main() -> int:
             "auth.pairBegin",
             {
                 "token_type": "session",
-                "client": {"name": "verify-sandbox-ws", "version": "0.1.0", "locale": "ja"},
+                "client": {"name": "verify-sandbox-ws", "version": "2400.4.0", "locale": "ja"},
             },
         )
         assert isinstance(pair_begin, dict)
@@ -232,7 +232,7 @@ def main() -> int:
             "hello",
             {
                 "protocol": protocol,
-                "client": {"name": "verify-sandbox-ws", "version": "0.1.0", "locale": "ja"},
+                "client": {"name": "verify-sandbox-ws", "version": "2400.4.0", "locale": "ja"},
                 "auth": {"token": token},
             },
         )

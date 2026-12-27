@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Full-bleed flat isometric red cube (no dark outer border) -->
+  <polygon points="2.6,8.7 16,16.0 16,30.6 2.6,23.3" fill="#C6483C"/>
+  <polygon points="2.6,14.6 16,21.9 16,27.1 2.6,19.8" fill="#F0F2F6"/>
+  <polygon points="29.4,8.7 16,16.0 16,30.6 29.4,23.3" fill="#9B352D"/>
+  <polygon points="29.4,14.6 16,21.9 16,27.1 29.4,19.8" fill="#D2D7E0"/>
+  <!-- Grass overhang along upper side edges -->
+  <polygon points="2.6,8.7 16,16.0 16,18.8 2.6,11.5" fill="#178038"/>
+  <polygon points="29.4,8.7 16,16.0 16,18.8 29.4,11.5" fill="#12682D"/>
+  <!-- Top face: simple 2-square layout, WHITE marker flush against top vertex & upper edges -->
+  <polygon points="16,1.4 29.4,8.7 16,16.0 2.6,8.7" fill="#1F9D45"/>
+  <polygon points="16,1.4 23.4,5.4 16,9.4 8.6,5.4" fill="#FFFFFF"/>
+  <!-- Front top-edge highlight -->
+  <polyline points="2.6,8.7 16,16.0 29.4,8.7" fill="none" stroke="#86EFAC" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round" opacity="0.78"/>
+</svg>
