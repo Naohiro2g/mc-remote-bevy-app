@@ -6,6 +6,32 @@
     <title>mc-remote Bevy Webアプリ</title>
     <meta name="application-name" content="mc-remote Bevy Web App" />
     <meta name="version" content="2400.4.0" />
+    <meta
+      name="description"
+      content="マイクラリモコン（mc-remote）の .NET箱庭 をブラウザで体験する Rust + Bevy (WebGL2) 参加アプリ。 / Browser 3D viewer (Rust + Bevy WebGL2) for the mc-remote .NET Sandbox — 13 languages, touch &amp; day/night."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="mc-remote (マイクラリモコン)" />
+    <meta property="og:title" content="mc-remote Bevy Webアプリ (.NET箱庭) | Bevy Web App" />
+    <meta
+      property="og:description"
+      content="同じ .NET箱庭 を Rust + Bevy (WebGL2) でブラウザ体験（13言語・タッチ・昼夜対応）。 / Shared browser 3D Sandbox viewer powered by Rust + Bevy WebGL2 (13 languages, touch &amp; day/night)."
+    />
+    <meta property="og:url" content="https://bevy-app.mc-remote.com/" />
+    <meta property="og:image" content="https://bevy-app.mc-remote.com/ogp.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Bevy Webアプリ (.NET箱庭) / mc-remote Bevy Web App — Rust + WebGL2 Viewer"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="mc-remote Bevy Webアプリ (.NET箱庭) | Bevy Web App" />
+    <meta
+      name="twitter:description"
+      content="同じ .NET箱庭 を Rust + Bevy (WebGL2) でブラウザ体験（13言語・タッチ・昼夜対応）。 / Shared browser 3D Sandbox viewer powered by Rust + Bevy WebGL2 (13 languages, touch &amp; day/night)."
+    />
+    <meta name="twitter:image" content="https://bevy-app.mc-remote.com/ogp.jpg" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="./favicon.ico" sizes="32x32" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" sizes="180x180" />
@@ -208,6 +234,7 @@
     <script type="module">
       import init from "./dist/bevy-app.js";
 
+      const LANG_COOKIE_KEY = "mc_remote_lang";
       const LANG_STORAGE_KEY = "mc_remote_bevy_lang_v1";
       const SHADOWS_STORAGE_KEY = "mc_remote_bevy_shadows_v1";
       const FALLBACK_LOCALE_LIST = [
@@ -549,15 +576,74 @@
         return primaryMatch || null;
       }
 
+      function readCookie(name) {
+        const prefix = `${name}=`;
+        const parts = (document.cookie || "").split(";");
+        for (const part of parts) {
+          const trimmed = part.trim();
+          if (trimmed.startsWith(prefix)) {
+            const raw = trimmed.slice(prefix.length);
+            try {
+              return decodeURIComponent(raw);
+            } catch (_) {
+              return raw;
+            }
+          }
+        }
+        return "";
+      }
+
+      function buildLangCookieString(lang, hostname, protocol) {
+        const host = String(hostname || "").toLowerCase();
+        const attrs = [
+          `${LANG_COOKIE_KEY}=${encodeURIComponent(lang)}`,
+          "Path=/",
+          "Max-Age=31536000",
+          "SameSite=Lax",
+        ];
+        if (host === "mc-remote.com" || host.endsWith(".mc-remote.com")) {
+          attrs.push("Domain=.mc-remote.com", "Secure");
+        } else if (protocol === "https:") {
+          attrs.push("Secure");
+        }
+        return attrs.join("; ");
+      }
+
+      function persistLangPreference(lang) {
+        try {
+          window.localStorage.setItem(LANG_COOKIE_KEY, lang);
+          window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+        } catch (_) {}
+        if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return;
+        document.cookie = buildLangCookieString(
+          lang,
+          window.location.hostname,
+          window.location.protocol
+        );
+      }
+
+      window.__mcRemoteBuildLangCookie = buildLangCookieString;
+
       function resolveInitialLocale(codes, fallbackCode) {
+        const fallback = codes.includes(fallbackCode) ? fallbackCode : codes[0] || "en";
+
         const urlLang = new URLSearchParams(window.location.search).get("lang");
-        const fromUrl = matchSupportedLocale(urlLang, codes);
-        if (fromUrl) return fromUrl;
+        if (urlLang && urlLang.trim()) {
+          return matchSupportedLocale(urlLang, codes) || fallback;
+        }
+
+        const cookieLang = readCookie(LANG_COOKIE_KEY);
+        if (cookieLang && cookieLang.trim()) {
+          return matchSupportedLocale(cookieLang, codes) || fallback;
+        }
 
         try {
-          const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
-          const fromStorage = matchSupportedLocale(saved, codes);
-          if (fromStorage) return fromStorage;
+          const saved =
+            window.localStorage.getItem(LANG_COOKIE_KEY) ||
+            window.localStorage.getItem(LANG_STORAGE_KEY);
+          if (saved && saved.trim()) {
+            return matchSupportedLocale(saved, codes) || fallback;
+          }
         } catch (_) {}
 
         const navList = Array.isArray(navigator.languages) && navigator.languages.length > 0
@@ -568,7 +654,7 @@
           if (matched) return matched;
         }
 
-        return codes.includes(fallbackCode) ? fallbackCode : codes[0] || "en";
+        return fallback;
       }
 
       async function loadLocaleMessages(code) {
@@ -669,9 +755,7 @@
         currentLocale = resolved;
         elLangSelect.value = resolved;
         if (persist) {
-          try {
-            window.localStorage.setItem(LANG_STORAGE_KEY, resolved);
-          } catch (_) {}
+          persistLangPreference(resolved);
         }
         applyStaticTexts();
         if (lastVm) {
@@ -697,10 +781,8 @@
         const codes = supportedLocales.map((entry) => entry.code);
         const initial = resolveInitialLocale(codes, defaultLocale);
         populateLangSelect();
-        const hasUrlOverride = Boolean(
-          matchSupportedLocale(new URLSearchParams(window.location.search).get("lang"), codes)
-        );
-        await setLocale(initial, hasUrlOverride);
+        // Persist language preference only on explicit UI change (never on initial load).
+        await setLocale(initial, false);
       }
 
       function pushAction(action, btn) {
