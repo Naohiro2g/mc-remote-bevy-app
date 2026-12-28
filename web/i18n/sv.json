@@ -53,7 +53,7 @@
   "hintMove": "Flytta: WASD/Pilar / Hoppa: Mellanslag / Återställ: R",
   "hintFly": "Flyg: Mellanslag×2 (Upp: Mellanslag, Ner: Skift) Landa: Skift×2",
   "hintChatToggle": "Chatt: T eller / | Läge (Ben⇔Sikte): Q×2",
-  "chatWelcome": "Välkommen! Bevy-webbapp (.NET-sandlådevisare)",
+  "chatWelcome": "Välkommen! Bevy-webbapp (.NET-sandlådevisare) (v{version})",
   "chatSyncConnectFailed": "[Synk] Anslutning misslyckades ({url}): {detail}",
   "chatSyncConnectErrorDefault": "Anslutningsfel",
   "chatWorldResynced": "[Synk] Världen omsynkad ({count} regioner)",
@@ -84,5 +84,14 @@
   "timeMorning": "Morgon",
   "timeNoon": "Mitt på dagen",
   "timeSunset": "Kväll",
-  "timeNight": "Natt"
+  "timeNight": "Natt",
+  "btnFogOn": "Dimma: PÅ",
+  "btnFogOff": "Dimma: AV",
+  "fogStartLabel": "Start",
+  "fogEndLabel": "Slut",
+  "fogStartAria": "Startavstånd för dimma (m)",
+  "fogEndAria": "Slutavstånd för dimma (m)",
+  "fogResetAria": "Återställ dimma till 160–300m",
+  "btnShadowOn": "Skuggor: PÅ",
+  "btnShadowOff": "Skuggor: AV"
 }

@@ -43,8 +43,8 @@ cargo run -p bevy-app -- --ws ws://127.0.0.1:5080/ws/sync
 - **チャット / ペアリング**: `T` / `/` / `Enter`（または Web の `入力補助` ボタン）でチャット欄へ移動、日本語 IME 確定後に `Enter` で送信、`Esc` で 3D 画面へ戻る（`/mcremote pair NNN-NNN` で Scratch / Python クライアントを承認可能）
 - **`playerPose` 同期**: 歩行・視線変更は最大 20 Hz で `.NET箱庭` サーバーへ通知され、`player.getPos` / `getPose` / `getDirection` に反映されます。クライアントからの `setPos` / `setPose` / `setDirection` は即座に Bevy 側へ反映され、`poseSeq` により巻き戻りを防ぎます
 - **座標 HUD 切替**: `Q×2` で `脚 L` と `照準 +`（16m 以内ブロックのセル＋ダーク枠線）を切替
-- **Web HUD ボタン**: 速度切替（×1 / ×2）、`タッチ:ON/OFF`（モバイル準拠の仮想 D-pad・ジャンプ/飛行/下降・ドラッグ視点回転、タッチ端末では既定 ON）、個人版の昼夜時刻スライダー（`0〜23999` tick、既定で 20 ticks/秒進行・一時停止/再開・`朝`/`昼`/`夕`/`夜`プリセット、太陽/月と夜間の `sea_lantern` 発光）、`再同期`、`全画面`、`初期位置`、区画 `0〜24`（5×5）ワープ、`直前のブロックへ`、`発光:ON/OFF`、操作ガイド折りたたみ、`たたむ/ひらく`
-- **Native 開発窓ショートカット**: 数字 `0〜8`（区画ワープ）、`L`（直前のブロックへ）、`V`（速度切替）、`H`（配置ハイライト切替）、`P`（昼夜進行の一時停止/再開）、`[` / `]`（時刻 `-1000` / `+1000` tick）、`T` / `/`（ASCII チャット・ペアリング入力）
+- **Web HUD ボタン**: 速度切替（×1 / ×2）、`タッチ:ON/OFF`（モバイル準拠の仮想 D-pad・ジャンプ/飛行/下降・ドラッグ視点回転、タッチ端末では既定 ON）、`影:ON/OFF`（低スペック端末向けに太陽/月のシャドウマップ生成を切替、`?shadows=0|1` で初期値指定・`localStorage` に保存）、個人版の昼夜時刻スライダー（`0〜23999` tick、既定で 20 ticks/秒進行・一時停止/再開・`朝`/`昼`/`夕`/`夜`プリセット、太陽/月と夜間の `sea_lantern` 発光）、距離フォグ（`フォグ:ON/OFF`・開始/終了スライダー既定 `160–300m`、`?fog=off` または `?fog=start,end` で初期値指定）、`再同期`、`全画面`、`初期位置`、区画 `0〜24`（5×5）ワープ、`直前のブロックへ`、`発光:ON/OFF`、操作ガイド折りたたみ、`たたむ/ひらく`
+- **Native 開発窓ショートカット**: 数字 `0〜8`（区画ワープ）、`L`（直前のブロックへ）、`V`（速度切替）、`H`（配置ハイライト切替）、`G`（影 ON/OFF 切替、`--shadows 0|1` 対応）、`F`（距離フォグ ON/OFF 切替、`--fog` 対応）、`P`（昼夜進行の一時停止/再開）、`[` / `]`（時刻 `-1000` / `+1000` tick）、`T` / `/`（ASCII チャット・ペアリング入力）
 
 ## 3. Bevy Webアプリ（WebGL2）をビルドして開く
 
@@ -67,7 +67,7 @@ http://127.0.0.1:8081/?ws=ws%3A%2F%2F127.0.0.1%3A5080%2Fws%2Fsync
   - 配信環境に合わせて `web/app-config.json`（例: `{ "defaultWsUrl": "wss://unity-app.mc-remote.com/ws/sync" }`）を配置すると、`?ws=` 無しの URL でも別ホストの `/ws/sync` を既定接続先として利用できます（任意。404 の場合は従来通り同ホスト `/ws/sync` を使用）。
 - **性能計測表示**: URL に `?perf=1` を付けると右上に `FPS / frame ms / box entities / blocks / load time` バッジが表示され、ブラウザの DevTools コンソールから `window.__mcRemotePerf` でも直近のロード時間・フレーム計測値を参照できます。
 - **Web UI 多言語切替（13言語）**: 右上 HUD の `🌐 Language` ドロップダウン（`web/i18n/` 配下の `ja`, `ja-Hira`, `en`, `it`, `es`, `fr`, `de`, `nl`, `sv`, `pt-BR`, `hi`, `zh-TW`, `zh-CN`）からリロード無しで即時切替できます。
-  - **決定の優先順位**: `?lang=` クエリパラメータ（例: `?lang=hi`） > `localStorage` の `mc_remote_bevy_lang_v1` > ブラウザ言語設定（`navigator.languages` / `navigator.language`） > 既定値（`en`）。
+  - **決定の優先順位**: `?lang=` クエリパラメータ（例: `?lang=hi`） > `mc_remote_lang` Cookie > `localStorage`（`mc_remote_lang` / `mc_remote_bevy_lang_v1`） > ブラウザ言語設定（`navigator.languages` / `navigator.language`） > 既定値（`en`）。言語切替 UI を操作したときのみ `mc_remote_lang` Cookie（`*.mc-remote.com` では `Domain=.mc-remote.com; Path=/; Max-Age=31536000; SameSite=Lax; Secure`、LAN／ローカルでは `Domain` なし）と `localStorage` へ保存されます。
   - 翻訳キーの整合性は `python3 scripts/check-i18n.py` で検証でき、公開アーカイブ（`bevy-app-web.zip`）には `i18n/*.json` が同梱されます（Native 開発窓は従来通り ASCII 英語表示です）。
 
 ## 4. `Unity Webアプリ` と意図的に分けた箇所と理由（Slice 0〜2, 5）

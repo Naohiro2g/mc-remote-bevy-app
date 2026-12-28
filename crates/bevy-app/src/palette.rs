@@ -300,11 +300,13 @@ impl BlockPalette {
         let sun = materials.add(StandardMaterial {
             base_color: Color::srgb(1.0, 0.96, 0.72),
             unlit: true,
+            fog_enabled: false,
             ..default()
         });
         let moon = materials.add(StandardMaterial {
             base_color: Color::srgb(0.84, 0.90, 1.0),
             unlit: true,
+            fog_enabled: false,
             ..default()
         });
 

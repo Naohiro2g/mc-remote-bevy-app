@@ -53,7 +53,7 @@
   "hintMove": "Mover: WASD/Flechas / Saltar: Espacio / Reiniciar: R",
   "hintFly": "Volar: Espacio×2 (Subir: Espacio, Bajar: Mayús) Aterrizar: Mayús×2",
   "hintChatToggle": "Chat: T o / | Modo (Piernas⇔Mira): Q×2",
-  "chatWelcome": "¡Bienvenido! Aplicación web Bevy (visor sandbox .NET)",
+  "chatWelcome": "¡Bienvenido! Aplicación web Bevy (visor sandbox .NET) (v{version})",
   "chatSyncConnectFailed": "[Sync] Error de conexión ({url}): {detail}",
   "chatSyncConnectErrorDefault": "Error de conexión",
   "chatWorldResynced": "[Sync] Mundo resincronizado ({count} regiones)",
@@ -84,5 +84,14 @@
   "timeMorning": "Mañana",
   "timeNoon": "Mediodía",
   "timeSunset": "Atardecer",
-  "timeNight": "Noche"
+  "timeNight": "Noche",
+  "btnFogOn": "Niebla: ON",
+  "btnFogOff": "Niebla: OFF",
+  "fogStartLabel": "Inicio",
+  "fogEndLabel": "Fin",
+  "fogStartAria": "Distancia inicial de niebla (m)",
+  "fogEndAria": "Distancia final de niebla (m)",
+  "fogResetAria": "Restablecer niebla a 160–300m",
+  "btnShadowOn": "Sombras: ON",
+  "btnShadowOff": "Sombras: OFF"
 }

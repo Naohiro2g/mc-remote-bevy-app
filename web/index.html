@@ -4,6 +4,37 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>mc-remote Bevy Webアプリ</title>
+    <meta name="application-name" content="mc-remote Bevy Web App" />
+    <meta name="version" content="2400.4.0" />
+    <meta
+      name="description"
+      content="マイクラリモコン（mc-remote）の .NET箱庭 をブラウザで体験する Rust + Bevy (WebGL2) 参加アプリ。 / Browser 3D viewer (Rust + Bevy WebGL2) for the mc-remote .NET Sandbox — 13 languages, touch &amp; day/night."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="mc-remote (マイクラリモコン)" />
+    <meta property="og:title" content="mc-remote Bevy Webアプリ (.NET箱庭) | Bevy Web App" />
+    <meta
+      property="og:description"
+      content="同じ .NET箱庭 を Rust + Bevy (WebGL2) でブラウザ体験（13言語・タッチ・昼夜対応）。 / Shared browser 3D Sandbox viewer powered by Rust + Bevy WebGL2 (13 languages, touch &amp; day/night)."
+    />
+    <meta property="og:url" content="https://bevy-app.mc-remote.com/" />
+    <meta property="og:image" content="https://bevy-app.mc-remote.com/ogp.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Bevy Webアプリ (.NET箱庭) / mc-remote Bevy Web App — Rust + WebGL2 Viewer"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="mc-remote Bevy Webアプリ (.NET箱庭) | Bevy Web App" />
+    <meta
+      name="twitter:description"
+      content="同じ .NET箱庭 を Rust + Bevy (WebGL2) でブラウザ体験（13言語・タッチ・昼夜対応）。 / Shared browser 3D Sandbox viewer powered by Rust + Bevy WebGL2 (13 languages, touch &amp; day/night)."
+    />
+    <meta name="twitter:image" content="https://bevy-app.mc-remote.com/ogp.jpg" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="./favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" sizes="180x180" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
@@ -21,10 +52,10 @@
       <canvas id="bevy-canvas" tabindex="0"></canvas>
 
       <div id="hud-overlay" hidden>
-        <div id="perf-badge" class="hud-panel" hidden></div>
         <div id="crosshair" aria-hidden="true">+</div>
 
-        <section id="hud-top" class="hud-panel">
+        <div id="hud-top-stack">
+          <section id="hud-top" class="hud-panel">
           <div class="hud-row">
             <div class="hud-coords">
               <span id="hud-mode-tag" class="mode-feet">脚 L</span>
@@ -44,13 +75,17 @@
               <button id="btn-target" type="button">脚 (Q×2)</button>
               <button id="btn-speed" type="button">速度×1</button>
               <button id="btn-touch" type="button" aria-pressed="false">タッチ:OFF</button>
+              <button id="btn-shadows" type="button" aria-pressed="true">影:ON</button>
               <button id="btn-collapse" type="button">たたむ</button>
             </div>
           </div>
 
           <div id="hud-detail" class="hud-detail-stack">
             <div class="hud-row hud-detail-row">
-              <div id="hud-status-line" class="hud-meta">同期サーバーへ接続中... | 0個 | 歩行</div>
+              <div class="hud-meta-group">
+                <span id="hud-version" class="hud-version">v2400.4.0</span>
+                <div id="hud-status-line" class="hud-meta">同期サーバーへ接続中... | 0個 | 歩行</div>
+              </div>
               <div class="hud-actions">
                 <button id="btn-resync" type="button" disabled>再同期</button>
                 <button id="btn-fullscreen" type="button">全画面</button>
@@ -63,6 +98,7 @@
                 <button id="btn-time-play" type="button" aria-label="Pause time">⏸</button>
                 <input
                   id="time-slider"
+                  class="hud-slider"
                   type="range"
                   min="0"
                   max="23999"
@@ -78,8 +114,45 @@
                 <button id="btn-time-night" type="button" data-time-tick="18000">夜</button>
               </div>
             </div>
+            <div id="hud-fog-row" class="hud-row hud-fog-row">
+              <div class="fog-controls">
+                <button id="btn-fog-toggle" type="button" aria-pressed="true">フォグ:ON</button>
+                <span id="fog-readout" class="fog-readout">🌫️ 160–300m</span>
+                <label class="fog-slider-group" for="fog-start-slider">
+                  <span id="fog-start-label" class="fog-slider-label">開始</span>
+                  <input
+                    id="fog-start-slider"
+                    class="hud-slider fog-slider"
+                    type="range"
+                    min="20"
+                    max="600"
+                    step="10"
+                    value="160"
+                    aria-label="フォグ開始距離 (m)"
+                  />
+                </label>
+                <label class="fog-slider-group" for="fog-end-slider">
+                  <span id="fog-end-label" class="fog-slider-label">終了</span>
+                  <input
+                    id="fog-end-slider"
+                    class="hud-slider fog-slider"
+                    type="range"
+                    min="40"
+                    max="800"
+                    step="10"
+                    value="300"
+                    aria-label="フォグ終了距離 (m)"
+                  />
+                </label>
+              </div>
+              <div class="fog-presets">
+                <button id="btn-fog-reset" type="button" aria-label="フォグを 160–300m に戻す">160–300m</button>
+              </div>
+            </div>
           </div>
-        </section>
+          </section>
+          <div id="perf-badge" class="hud-panel" hidden></div>
+        </div>
 
         <section id="hud-chat" class="hud-panel">
           <div id="chat-title" class="chat-title">チャット / ペアリング (/mcremote pair NNN-NNN)</div>
@@ -161,7 +234,9 @@
     <script type="module">
       import init from "./dist/bevy-app.js";
 
+      const LANG_COOKIE_KEY = "mc_remote_lang";
       const LANG_STORAGE_KEY = "mc_remote_bevy_lang_v1";
+      const SHADOWS_STORAGE_KEY = "mc_remote_bevy_shadows_v1";
       const FALLBACK_LOCALE_LIST = [
         { code: "ja", nativeName: "日本語" },
         { code: "ja-Hira", nativeName: "にほんご" },
@@ -233,7 +308,7 @@
         hintMove: "Move: WASD/Arrows / Jump: Space / Reset: R",
         hintFly: "Fly: Space×2 (Up: Space, Down: Shift) Land: Shift×2",
         hintChatToggle: "Chat: T or / | Mode (Legs⇔Target): Q×2",
-        chatWelcome: "Welcome! Bevy Web App (.NET Sandbox viewer)",
+        chatWelcome: "Welcome! Bevy Web App (.NET Sandbox viewer) (v{version})",
         chatSyncConnectFailed: "[Sync] Connection failed ({url}): {detail}",
         chatSyncConnectErrorDefault: "Connection error",
         chatWorldResynced: "[Sync] World resynced ({count} regions)",
@@ -251,6 +326,8 @@
         pairReasonDefault: "Pairing could not be approved.",
         btnTouchOn: "Touch: ON",
         btnTouchOff: "Touch: OFF",
+        btnShadowOn: "Shadows: ON",
+        btnShadowOff: "Shadows: OFF",
         touchMoveForward: "Move forward",
         touchMoveBack: "Move backward",
         touchMoveLeft: "Move left",
@@ -265,7 +342,83 @@
         timeNoon: "Noon",
         timeSunset: "Sunset",
         timeNight: "Night",
+        btnFogOn: "Fog: ON",
+        btnFogOff: "Fog: OFF",
+        fogStartLabel: "Start",
+        fogEndLabel: "End",
+        fogStartAria: "Fog start distance (m)",
+        fogEndAria: "Fog end distance (m)",
+        fogResetAria: "Reset fog to 160–300m",
       };
+
+      const DEFAULT_FOG_START = 160;
+      const DEFAULT_FOG_END = 300;
+      const MIN_FOG_START = 20;
+      const MAX_FOG_START = 600;
+      const MIN_FOG_END = 40;
+      const MAX_FOG_END = 800;
+      const MIN_FOG_SPAN = 20;
+
+      function clampFogRange(start, end) {
+        let s = Number.isFinite(start)
+          ? Math.max(MIN_FOG_START, Math.min(MAX_FOG_START, Math.round(start)))
+          : DEFAULT_FOG_START;
+        let e = Number.isFinite(end)
+          ? Math.max(MIN_FOG_END, Math.min(MAX_FOG_END, Math.round(end)))
+          : DEFAULT_FOG_END;
+        if (e < s + MIN_FOG_SPAN) {
+          e = Math.min(MAX_FOG_END, s + MIN_FOG_SPAN);
+        }
+        if (s > e - MIN_FOG_SPAN) {
+          s = Math.max(MIN_FOG_START, e - MIN_FOG_SPAN);
+        }
+        return [s, e];
+      }
+
+      function parseInitialFogQuery() {
+        const raw = (new URLSearchParams(window.location.search).get("fog") || "").trim();
+        if (!raw) return { enabled: true, start: DEFAULT_FOG_START, end: DEFAULT_FOG_END };
+        const lower = raw.toLowerCase();
+        if (lower === "0" || lower === "off" || lower === "false" || lower === "none") {
+          return { enabled: false, start: DEFAULT_FOG_START, end: DEFAULT_FOG_END };
+        }
+        if (lower === "1" || lower === "on" || lower === "true") {
+          return { enabled: true, start: DEFAULT_FOG_START, end: DEFAULT_FOG_END };
+        }
+        const sep = raw.includes(",") ? "," : raw.includes("-") ? "-" : "";
+        if (sep) {
+          const idx = raw.indexOf(sep);
+          const a = Number(raw.slice(0, idx).trim());
+          const b = Number(raw.slice(idx + 1).trim());
+          if (Number.isFinite(a) && Number.isFinite(b)) {
+            const [s, e] = clampFogRange(a, b);
+            return { enabled: true, start: s, end: e };
+          }
+        }
+        return { enabled: true, start: DEFAULT_FOG_START, end: DEFAULT_FOG_END };
+      }
+
+      function parseBoolFlag(raw) {
+        if (typeof raw !== "string") return null;
+        const lower = raw.trim().toLowerCase();
+        if (lower === "0" || lower === "off" || lower === "false" || lower === "none") return false;
+        if (lower === "1" || lower === "on" || lower === "true") return true;
+        return null;
+      }
+
+      function resolveInitialShadows() {
+        const params = new URLSearchParams(window.location.search);
+        const fromQuery = parseBoolFlag(params.get("shadows") ?? params.get("shadow"));
+        if (fromQuery !== null) return fromQuery;
+        try {
+          const fromStorage = parseBoolFlag(window.localStorage.getItem(SHADOWS_STORAGE_KEY));
+          if (fromStorage !== null) return fromStorage;
+        } catch (_) {}
+        return true;
+      }
+
+      const initialFog = parseInitialFogQuery();
+      let currentAppVersion = "2400.4.0";
 
       const localeCache = new Map([["en", FALLBACK_EN]]);
       let supportedLocales = FALLBACK_LOCALE_LIST;
@@ -279,9 +432,14 @@
       let touchControlsEnabled = false;
       let isComposing = false;
       let isScrubbingTime = false;
+      let isScrubbingFog = false;
       let lastChatKey = "";
       let currentDayTick = 1000;
       let currentDayRunning = true;
+      let currentShadowsEnabled = resolveInitialShadows();
+      let currentFogEnabled = initialFog.enabled;
+      let currentFogStart = initialFog.start;
+      let currentFogEnd = initialFog.end;
 
       let pointerLockPending = false;
       let lastPointerUnlockMs = 0;
@@ -325,6 +483,7 @@
       const elRel = document.getElementById("hud-rel");
       const elDir = document.getElementById("hud-dir");
       const elDirWrap = document.getElementById("hud-dir-wrap");
+      const elHudVersion = document.getElementById("hud-version");
       const elStatusLine = document.getElementById("hud-status-line");
       const elChatTitle = document.getElementById("chat-title");
       const elChatLog = document.getElementById("chat-log");
@@ -341,6 +500,7 @@
       const btnTarget = document.getElementById("btn-target");
       const btnSpeed = document.getElementById("btn-speed");
       const btnTouch = document.getElementById("btn-touch");
+      const btnShadows = document.getElementById("btn-shadows");
       const btnCollapse = document.getElementById("btn-collapse");
       const btnResync = document.getElementById("btn-resync");
       const btnFullscreen = document.getElementById("btn-fullscreen");
@@ -352,6 +512,13 @@
       const btnTimeNoon = document.getElementById("btn-time-noon");
       const btnTimeSunset = document.getElementById("btn-time-sunset");
       const btnTimeNight = document.getElementById("btn-time-night");
+      const btnFogToggle = document.getElementById("btn-fog-toggle");
+      const elFogReadout = document.getElementById("fog-readout");
+      const elFogStartLabel = document.getElementById("fog-start-label");
+      const elFogStartSlider = document.getElementById("fog-start-slider");
+      const elFogEndLabel = document.getElementById("fog-end-label");
+      const elFogEndSlider = document.getElementById("fog-end-slider");
+      const btnFogReset = document.getElementById("btn-fog-reset");
       const elTouchControls = document.getElementById("touch-controls");
       const elTouchDpad = document.getElementById("touch-dpad");
       const elTouchActions = document.getElementById("touch-actions");
@@ -409,15 +576,74 @@
         return primaryMatch || null;
       }
 
+      function readCookie(name) {
+        const prefix = `${name}=`;
+        const parts = (document.cookie || "").split(";");
+        for (const part of parts) {
+          const trimmed = part.trim();
+          if (trimmed.startsWith(prefix)) {
+            const raw = trimmed.slice(prefix.length);
+            try {
+              return decodeURIComponent(raw);
+            } catch (_) {
+              return raw;
+            }
+          }
+        }
+        return "";
+      }
+
+      function buildLangCookieString(lang, hostname, protocol) {
+        const host = String(hostname || "").toLowerCase();
+        const attrs = [
+          `${LANG_COOKIE_KEY}=${encodeURIComponent(lang)}`,
+          "Path=/",
+          "Max-Age=31536000",
+          "SameSite=Lax",
+        ];
+        if (host === "mc-remote.com" || host.endsWith(".mc-remote.com")) {
+          attrs.push("Domain=.mc-remote.com", "Secure");
+        } else if (protocol === "https:") {
+          attrs.push("Secure");
+        }
+        return attrs.join("; ");
+      }
+
+      function persistLangPreference(lang) {
+        try {
+          window.localStorage.setItem(LANG_COOKIE_KEY, lang);
+          window.localStorage.setItem(LANG_STORAGE_KEY, lang);
+        } catch (_) {}
+        if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return;
+        document.cookie = buildLangCookieString(
+          lang,
+          window.location.hostname,
+          window.location.protocol
+        );
+      }
+
+      window.__mcRemoteBuildLangCookie = buildLangCookieString;
+
       function resolveInitialLocale(codes, fallbackCode) {
+        const fallback = codes.includes(fallbackCode) ? fallbackCode : codes[0] || "en";
+
         const urlLang = new URLSearchParams(window.location.search).get("lang");
-        const fromUrl = matchSupportedLocale(urlLang, codes);
-        if (fromUrl) return fromUrl;
+        if (urlLang && urlLang.trim()) {
+          return matchSupportedLocale(urlLang, codes) || fallback;
+        }
+
+        const cookieLang = readCookie(LANG_COOKIE_KEY);
+        if (cookieLang && cookieLang.trim()) {
+          return matchSupportedLocale(cookieLang, codes) || fallback;
+        }
 
         try {
-          const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
-          const fromStorage = matchSupportedLocale(saved, codes);
-          if (fromStorage) return fromStorage;
+          const saved =
+            window.localStorage.getItem(LANG_COOKIE_KEY) ||
+            window.localStorage.getItem(LANG_STORAGE_KEY);
+          if (saved && saved.trim()) {
+            return matchSupportedLocale(saved, codes) || fallback;
+          }
         } catch (_) {}
 
         const navList = Array.isArray(navigator.languages) && navigator.languages.length > 0
@@ -428,7 +654,7 @@
           if (matched) return matched;
         }
 
-        return codes.includes(fallbackCode) ? fallbackCode : codes[0] || "en";
+        return fallback;
       }
 
       async function loadLocaleMessages(code) {
@@ -485,6 +711,7 @@
           btnTouch.textContent = touchControlsEnabled ? t("btnTouchOn") : t("btnTouchOff");
           btnTouch.setAttribute("aria-pressed", String(touchControlsEnabled));
         }
+        syncShadowsUi(currentShadowsEnabled);
         btnCollapse.textContent = hudCollapsed ? t("btnExpand") : t("btnCollapse");
         btnLastBlock.textContent = t("btnLastBlock");
         if (elTimeSlider) elTimeSlider.setAttribute("aria-label", t("timeSliderAria"));
@@ -492,6 +719,12 @@
         if (btnTimeNoon) btnTimeNoon.textContent = t("timeNoon");
         if (btnTimeSunset) btnTimeSunset.textContent = t("timeSunset");
         if (btnTimeNight) btnTimeNight.textContent = t("timeNight");
+        if (elFogStartLabel) elFogStartLabel.textContent = t("fogStartLabel");
+        if (elFogEndLabel) elFogEndLabel.textContent = t("fogEndLabel");
+        if (elFogStartSlider) elFogStartSlider.setAttribute("aria-label", t("fogStartAria"));
+        if (elFogEndSlider) elFogEndSlider.setAttribute("aria-label", t("fogEndAria"));
+        if (btnFogReset) btnFogReset.setAttribute("aria-label", t("fogResetAria"));
+        syncFogUi(currentFogEnabled, currentFogStart, currentFogEnd);
         if (btnTouchUp) btnTouchUp.setAttribute("aria-label", t("touchMoveForward"));
         if (btnTouchDown) btnTouchDown.setAttribute("aria-label", t("touchMoveBack"));
         if (btnTouchLeft) btnTouchLeft.setAttribute("aria-label", t("touchMoveLeft"));
@@ -522,9 +755,7 @@
         currentLocale = resolved;
         elLangSelect.value = resolved;
         if (persist) {
-          try {
-            window.localStorage.setItem(LANG_STORAGE_KEY, resolved);
-          } catch (_) {}
+          persistLangPreference(resolved);
         }
         applyStaticTexts();
         if (lastVm) {
@@ -550,10 +781,8 @@
         const codes = supportedLocales.map((entry) => entry.code);
         const initial = resolveInitialLocale(codes, defaultLocale);
         populateLangSelect();
-        const hasUrlOverride = Boolean(
-          matchSupportedLocale(new URLSearchParams(window.location.search).get("lang"), codes)
-        );
-        await setLocale(initial, hasUrlOverride);
+        // Persist language preference only on explicit UI change (never on initial load).
+        await setLocale(initial, false);
       }
 
       function pushAction(action, btn) {
@@ -568,6 +797,61 @@
           last.tick = clamped;
         } else {
           actionQueue.push({ type: "setTimeTick", tick: clamped });
+        }
+      }
+
+      function queueSetFogRange(start, end) {
+        const [s, e] = clampFogRange(start, end);
+        const last = actionQueue.length > 0 ? actionQueue[actionQueue.length - 1] : null;
+        if (last && last.type === "setFogRange") {
+          last.start = s;
+          last.end = e;
+        } else {
+          actionQueue.push({ type: "setFogRange", start: s, end: e });
+        }
+      }
+
+      function updateSliderVars(el, val) {
+        if (!el) return;
+        el.style.setProperty("--attr-min", el.min || "0");
+        el.style.setProperty("--attr-max", el.max || "100");
+        el.style.setProperty("--control-value", String(val));
+      }
+
+      function syncShadowsUi(enabled) {
+        const on = Boolean(enabled);
+        if (btnShadows) {
+          btnShadows.textContent = on ? t("btnShadowOn") : t("btnShadowOff");
+          btnShadows.setAttribute("aria-pressed", String(on));
+        }
+      }
+
+      function syncFogUi(enabled, start, end) {
+        const [s, e] = clampFogRange(start, end);
+        const on = Boolean(enabled);
+        if (btnFogToggle) {
+          btnFogToggle.textContent = on ? t("btnFogOn") : t("btnFogOff");
+          btnFogToggle.setAttribute("aria-pressed", String(on));
+        }
+        if (elFogReadout) {
+          elFogReadout.textContent = on ? `🌫️ ${s}–${e}m` : `🌫️ OFF (${s}–${e}m)`;
+          elFogReadout.classList.toggle("is-off", !on);
+        }
+        if (elFogStartSlider) {
+          if (!isScrubbingFog) {
+            elFogStartSlider.value = String(s);
+          }
+          elFogStartSlider.classList.toggle("is-off", !on);
+          updateSliderVars(elFogStartSlider, elFogStartSlider.value);
+          elFogStartSlider.setAttribute("aria-valuetext", `${elFogStartSlider.value}m`);
+        }
+        if (elFogEndSlider) {
+          if (!isScrubbingFog) {
+            elFogEndSlider.value = String(e);
+          }
+          elFogEndSlider.classList.toggle("is-off", !on);
+          updateSliderVars(elFogEndSlider, elFogEndSlider.value);
+          elFogEndSlider.setAttribute("aria-valuetext", `${elFogEndSlider.value}m`);
         }
       }
 
@@ -593,9 +877,7 @@
           if (!isScrubbingTime) {
             elTimeSlider.value = String(clamped);
           }
-          elTimeSlider.style.setProperty("--attr-min", elTimeSlider.min || "0");
-          elTimeSlider.style.setProperty("--attr-max", elTimeSlider.max || "23999");
-          elTimeSlider.style.setProperty("--control-value", String(elTimeSlider.value));
+          updateSliderVars(elTimeSlider, elTimeSlider.value);
           elTimeSlider.setAttribute("aria-valuetext", clk.text);
         }
         if (btnTimePlay) {
@@ -1017,6 +1299,20 @@
         });
       }
 
+      for (const slider of [elTimeSlider, elFogStartSlider, elFogEndSlider]) {
+        if (!slider) continue;
+        for (const evName of ["keydown", "keyup", "keypress"]) {
+          slider.addEventListener(evName, (e) => {
+            e.stopPropagation();
+            if (evName === "keydown" && e.key === "Escape") {
+              e.preventDefault();
+              slider.blur();
+              elCanvas.focus();
+            }
+          });
+        }
+      }
+
       if (btnTimePlay) {
         btnTimePlay.addEventListener("click", () => {
           currentDayRunning = !currentDayRunning;
@@ -1060,10 +1356,84 @@
         });
       }
 
+      if (btnFogToggle) {
+        btnFogToggle.addEventListener("click", () => {
+          currentFogEnabled = !currentFogEnabled;
+          syncFogUi(currentFogEnabled, currentFogStart, currentFogEnd);
+          pushAction({ type: "toggleFog" }, btnFogToggle);
+        });
+      }
+
+      if (btnFogReset) {
+        btnFogReset.addEventListener("click", () => {
+          currentFogEnabled = true;
+          currentFogStart = DEFAULT_FOG_START;
+          currentFogEnd = DEFAULT_FOG_END;
+          syncFogUi(currentFogEnabled, currentFogStart, currentFogEnd);
+          pushAction({ type: "resetFog" }, btnFogReset);
+        });
+      }
+
+      function handleFogSliderInput(changedKind) {
+        const rawStart = Number(elFogStartSlider ? elFogStartSlider.value : currentFogStart);
+        const rawEnd = Number(elFogEndSlider ? elFogEndSlider.value : currentFogEnd);
+        let [s, e] = clampFogRange(rawStart, rawEnd);
+        if (changedKind === "end" && rawEnd < rawStart + MIN_FOG_SPAN) {
+          e = Math.max(MIN_FOG_END, Math.min(MAX_FOG_END, Math.round(rawEnd)));
+          s = Math.max(MIN_FOG_START, e - MIN_FOG_SPAN);
+        }
+        currentFogStart = s;
+        currentFogEnd = e;
+        if (elFogStartSlider) elFogStartSlider.value = String(s);
+        if (elFogEndSlider) elFogEndSlider.value = String(e);
+        syncFogUi(currentFogEnabled, s, e);
+        queueSetFogRange(s, e);
+      }
+
+      for (const [slider, kind] of [
+        [elFogStartSlider, "start"],
+        [elFogEndSlider, "end"],
+      ]) {
+        if (!slider) continue;
+        slider.addEventListener("focus", () => {
+          exitPointerLockSafe();
+        });
+        slider.addEventListener("pointerdown", () => {
+          isScrubbingFog = true;
+          exitPointerLockSafe();
+        });
+        slider.addEventListener("input", () => {
+          handleFogSliderInput(kind);
+        });
+        const finishFogScrub = () => {
+          isScrubbingFog = false;
+          slider.blur();
+          elCanvas.focus();
+        };
+        slider.addEventListener("change", finishFogScrub);
+        slider.addEventListener("pointerup", finishFogScrub);
+        slider.addEventListener("pointercancel", finishFogScrub);
+      }
+
       if (btnTouch) {
         btnTouch.addEventListener("click", () => {
           setTouchControlsEnabled(!touchControlsEnabled);
           btnTouch.blur();
+          elCanvas.focus();
+        });
+      }
+
+      if (btnShadows) {
+        btnShadows.addEventListener("click", () => {
+          currentShadowsEnabled = !currentShadowsEnabled;
+          try {
+            window.localStorage.setItem(
+              SHADOWS_STORAGE_KEY,
+              currentShadowsEnabled ? "1" : "0"
+            );
+          } catch (_) {}
+          syncShadowsUi(currentShadowsEnabled);
+          pushAction({ type: "toggleShadows" }, btnShadows);
           elCanvas.focus();
         });
       }
@@ -1172,7 +1542,7 @@
         if (!entry || typeof entry !== "object") return String(entry ?? "");
         switch (entry.kind) {
           case "welcome":
-            return t("chatWelcome");
+            return t("chatWelcome", { version: currentAppVersion });
           case "syncConnectFailed":
             return t("chatSyncConnectFailed", {
               url: entry.url || "",
@@ -1208,6 +1578,12 @@
       }
 
       function renderHud(vm, forceChatRerender) {
+        if (typeof vm.appVersion === "string" && vm.appVersion.trim()) {
+          currentAppVersion = vm.appVersion.trim();
+        }
+        if (elHudVersion) {
+          elHudVersion.textContent = `v${currentAppVersion}`;
+        }
         elModeTag.textContent = vm.targetMode ? t("modeTarget") : t("modeFeet");
         elModeTag.className = vm.targetMode ? "mode-target" : "mode-feet";
         elAbs.textContent = vm.absText;
@@ -1241,6 +1617,22 @@
           currentDayRunning = vm.dayRunning;
         }
         syncTimeUi(currentDayTick, currentDayRunning);
+        if (typeof vm.shadowsEnabled === "boolean") {
+          currentShadowsEnabled = vm.shadowsEnabled;
+        }
+        syncShadowsUi(currentShadowsEnabled);
+        if (!isScrubbingFog) {
+          if (typeof vm.fogEnabled === "boolean") {
+            currentFogEnabled = vm.fogEnabled;
+          }
+          if (typeof vm.fogStart === "number") {
+            currentFogStart = vm.fogStart;
+          }
+          if (typeof vm.fogEnd === "number") {
+            currentFogEnd = vm.fogEnd;
+          }
+        }
+        syncFogUi(currentFogEnabled, currentFogStart, currentFogEnd);
         if (btnTouchFly) {
           btnTouchFly.setAttribute("aria-pressed", String(Boolean(vm.isFlying)));
         }

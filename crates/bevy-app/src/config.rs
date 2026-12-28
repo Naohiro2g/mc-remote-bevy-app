@@ -1,18 +1,30 @@
-//! Runtime configuration (`viewerId` persistence and `/ws/sync` URL resolution).
+//! Runtime configuration (`viewerId` persistence, `/ws/sync` URL, `?fog=`, and `?shadows=` resolution).
 
 use bevy::prelude::Resource;
-use sync_core::url::{append_viewer_id_query, format_viewer_id, is_valid_viewer_id};
+use sync_core::sky::FogConfig;
+use sync_core::url::{
+    append_viewer_id_query, format_viewer_id, is_valid_viewer_id, resolve_fog_query,
+};
 
 #[cfg(not(target_arch = "wasm32"))]
-use sync_core::url::{APP_CONFIG_DIR_NAME, NATIVE_WS_ENV_VAR, resolve_native_base_ws_url};
+use sync_core::url::{
+    APP_CONFIG_DIR_NAME, NATIVE_WS_ENV_VAR, parse_bool_flag, resolve_native_base_ws_url,
+};
 #[cfg(target_arch = "wasm32")]
-use sync_core::url::{WEB_VIEWER_ID_STORAGE_KEY, resolve_web_base_ws_url_with_default};
+use sync_core::url::{
+    WEB_SHADOWS_STORAGE_KEY, WEB_VIEWER_ID_STORAGE_KEY, parse_bool_flag, resolve_shadows_query,
+    resolve_web_base_ws_url_with_default,
+};
+
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Resource, Clone, Debug)]
 pub struct AppConfig {
     pub base_ws_url: String,
     pub full_ws_url: String,
     pub viewer_id: String,
+    pub initial_fog: FogConfig,
+    pub initial_shadows: bool,
 }
 
 impl AppConfig {
@@ -20,10 +32,14 @@ impl AppConfig {
         let base_ws_url = load_base_ws_url();
         let viewer_id = load_or_create_viewer_id();
         let full_ws_url = append_viewer_id_query(&base_ws_url, &viewer_id);
+        let initial_fog = load_initial_fog();
+        let initial_shadows = load_initial_shadows();
         Self {
             base_ws_url,
             full_ws_url,
             viewer_id,
+            initial_fog,
+            initial_shadows,
         }
     }
 }
@@ -57,6 +73,33 @@ fn load_base_ws_url() -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn load_initial_fog() -> FogConfig {
+    let Some(window) = web_sys::window() else {
+        return FogConfig::default();
+    };
+    let search = window.location().search().unwrap_or_default();
+    resolve_fog_query(&search).unwrap_or_default()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn load_initial_shadows() -> bool {
+    let Some(window) = web_sys::window() else {
+        return true;
+    };
+    let search = window.location().search().unwrap_or_default();
+    if let Some(enabled) = resolve_shadows_query(&search) {
+        return enabled;
+    }
+    if let Ok(Some(storage)) = window.local_storage()
+        && let Ok(Some(saved)) = storage.get_item(WEB_SHADOWS_STORAGE_KEY)
+        && let Some(enabled) = parse_bool_flag(&saved)
+    {
+        return enabled;
+    }
+    true
+}
+
+#[cfg(target_arch = "wasm32")]
 fn load_or_create_viewer_id() -> String {
     if let Some(window) = web_sys::window()
         && let Ok(Some(storage)) = window.local_storage()
@@ -74,21 +117,46 @@ fn load_or_create_viewer_id() -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn load_base_ws_url() -> String {
-    let mut cli_ws: Option<String> = None;
+fn find_cli_arg(flag: &str) -> Option<String> {
+    let prefix = format!("{flag}=");
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
-        if let Some(val) = arg.strip_prefix("--ws=") {
-            cli_ws = Some(val.to_owned());
-            break;
+        if let Some(val) = arg.strip_prefix(&prefix) {
+            return Some(val.to_owned());
         }
-        if arg == "--ws" {
-            cli_ws = args.next();
-            break;
+        if arg == flag {
+            return args.next();
         }
     }
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_base_ws_url() -> String {
+    let cli_ws = find_cli_arg("--ws");
     let env_ws = std::env::var(NATIVE_WS_ENV_VAR).ok();
     resolve_native_base_ws_url(cli_ws.as_deref(), env_ws.as_deref())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_initial_fog() -> FogConfig {
+    if let Some(raw) = find_cli_arg("--fog") {
+        let query = format!("?fog={raw}");
+        if let Some(cfg) = resolve_fog_query(&query) {
+            return cfg;
+        }
+    }
+    FogConfig::default()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_initial_shadows() -> bool {
+    if let Some(raw) = find_cli_arg("--shadows")
+        && let Some(enabled) = parse_bool_flag(&raw)
+    {
+        return enabled;
+    }
+    true
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -53,7 +53,7 @@
   "hintMove": "Bewegen: WASD/Pijlen / Springen: Spatie / Reset: R",
   "hintFly": "Vliegen: Spatie×2 (Omhoog: Spatie, Omlaag: Shift) Landen: Shift×2",
   "hintChatToggle": "Chat: T of / | Modus (Benen⇔Doel): Q×2",
-  "chatWelcome": "Welkom! Bevy-webapp (.NET Sandbox-viewer)",
+  "chatWelcome": "Welkom! Bevy-webapp (.NET Sandbox-viewer) (v{version})",
   "chatSyncConnectFailed": "[Sync] Verbinding mislukt ({url}): {detail}",
   "chatSyncConnectErrorDefault": "Verbindingsfout",
   "chatWorldResynced": "[Sync] Wereld opnieuw gesynchroniseerd ({count} regio's)",
@@ -84,5 +84,14 @@
   "timeMorning": "Ochtend",
   "timeNoon": "Middag",
   "timeSunset": "Avond",
-  "timeNight": "Nacht"
+  "timeNight": "Nacht",
+  "btnFogOn": "Mist: AAN",
+  "btnFogOff": "Mist: UIT",
+  "fogStartLabel": "Start",
+  "fogEndLabel": "Einde",
+  "fogStartAria": "Startafstand mist (m)",
+  "fogEndAria": "Eindafstand mist (m)",
+  "fogResetAria": "Mist herstellen naar 160–300m",
+  "btnShadowOn": "Schaduw: AAN",
+  "btnShadowOff": "Schaduw: UIT"
 }

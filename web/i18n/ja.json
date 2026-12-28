@@ -53,7 +53,7 @@
   "hintMove": "移動: WASD/矢印 / ジャンプ: Space / 初期位置: R",
   "hintFly": "飛行: Space×2 (上昇:Space 下降:Shift) 解除: Shift×2",
   "hintChatToggle": "会話: T または / | 座標切替(脚⇔照準): Q×2",
-  "chatWelcome": "ようこそ！Bevy Webアプリ（.NET箱庭 参加アプリ）",
+  "chatWelcome": "ようこそ！Bevy Webアプリ（.NET箱庭 参加アプリ） (v{version})",
   "chatSyncConnectFailed": "[同期] 接続できませんでした ({url}): {detail}",
   "chatSyncConnectErrorDefault": "接続エラー",
   "chatWorldResynced": "[同期] ワールドを再同期しました ({count}領域)",
@@ -84,5 +84,14 @@
   "timeMorning": "朝",
   "timeNoon": "昼",
   "timeSunset": "夕",
-  "timeNight": "夜"
+  "timeNight": "夜",
+  "btnFogOn": "フォグ:ON",
+  "btnFogOff": "フォグ:OFF",
+  "fogStartLabel": "開始",
+  "fogEndLabel": "終了",
+  "fogStartAria": "フォグ開始距離 (m)",
+  "fogEndAria": "フォグ終了距離 (m)",
+  "fogResetAria": "フォグを 160–300m に戻す",
+  "btnShadowOn": "影:ON",
+  "btnShadowOff": "影:OFF"
 }

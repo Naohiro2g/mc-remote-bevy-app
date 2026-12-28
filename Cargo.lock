@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "bevy-app"
-version = "0.1.0"
+version = "2400.4.0"
 dependencies = [
  "bevy",
  "getrandom 0.4.3",
@@ -5245,7 +5245,7 @@ dependencies = [
 
 [[package]]
 name = "sync-core"
-version = "0.1.0"
+version = "2400.4.0"
 dependencies = [
  "serde",
  "serde_json",

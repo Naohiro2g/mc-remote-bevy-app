@@ -14,7 +14,13 @@ from pathlib import Path
 
 ARCHIVE_NAME = "bevy-app-web.zip"
 MANIFEST_NAME = "bevy-app-web.manifest.json"
-DISPLAY_SYNC_CONTRACT_COMMIT = "854af789698578d3be1934d8c8c85ddbf5efc728"
+DISPLAY_SYNC_CONTRACT_COMMIT = "5437a7f064d842889c07ed3924b632a9e1c7bd8f"
+EXPECTED_FAVICON_SVG_SHA256 = (
+    "d96c09a730f75c3f9c55a04fca4e98d4a4e608576c6e8ed7c913cfb61bf93f8d"
+)
+EXPECTED_OGP_JPG_SHA256 = (
+    "19af56f289ddba41b5f3693a367a5f7b9a7ed50ffccf587c638c5385314a1946"
+)
 FORBIDDEN_ARCHIVE_NAMES = {"app-config.json"}
 FORBIDDEN_ARCHIVE_SUFFIXES = (".gz", ".br", ".zst")
 ZIP_FIXED_DATETIME = (1980, 1, 1, 0, 0, 0)
@@ -34,6 +40,12 @@ def detect_git_commit(root_dir: Path) -> str:
         .decode("utf-8")
         .strip()
     )
+
+
+def read_app_version(root_dir: Path) -> str:
+    raw = (root_dir / "Cargo.toml").read_text(encoding="utf-8")
+    m = re.search(r'^version\s*=\s*"([^"]+)"', raw, flags=re.MULTILINE)
+    return m.group(1) if m else "unknown"
 
 
 def read_rust_version(root_dir: Path) -> str:
@@ -68,9 +80,13 @@ def detect_wasm_opt_version() -> str:
 def collect_allowlist_files(root_dir: Path, web_dir: Path) -> list[tuple[str, Path]]:
     items = [
         ("LICENSE", root_dir / "LICENSE"),
+        ("apple-touch-icon.png", web_dir / "apple-touch-icon.png"),
         ("dist/bevy-app.js", web_dir / "dist" / "bevy-app.js"),
         ("dist/bevy-app_bg.wasm", web_dir / "dist" / "bevy-app_bg.wasm"),
+        ("favicon.ico", web_dir / "favicon.ico"),
+        ("favicon.svg", web_dir / "favicon.svg"),
         ("index.html", web_dir / "index.html"),
+        ("ogp.jpg", web_dir / "ogp.jpg"),
         ("style.css", web_dir / "style.css"),
     ]
     i18n_dir = web_dir / "i18n"
@@ -144,6 +160,7 @@ def build_package(
         },
         "source": {
             "repository": "https://github.com/Naohiro2g/mc-remote-bevy-app",
+            "version": read_app_version(root_dir),
             "commit": source_commit,
             "tag": tag,
             "corresponding_source_url": f"https://github.com/Naohiro2g/mc-remote-bevy-app/tree/{source_commit}",
@@ -195,11 +212,19 @@ def verify_package(out_dir: Path) -> None:
     if len(archive_bytes) != expected_archive["bytes"] or actual_sha != expected_archive["sha256"]:
         raise ValueError("archive size or sha256 does not match manifest")
 
+    source_version = manifest.get("source", {}).get("version")
+    if not isinstance(source_version, str) or not source_version.strip():
+        raise ValueError("manifest source.version is missing or empty")
+
     expected_assets = {entry["path"]: entry for entry in manifest["assets"]}
     required_i18n = {"i18n/index.json", "i18n/ja.json", "i18n/en.json"}
     missing_i18n = sorted(required_i18n - set(expected_assets.keys()))
     if missing_i18n:
         raise ValueError(f"missing required i18n assets in archive: {missing_i18n}")
+    required_favicons = {"favicon.svg", "favicon.ico", "apple-touch-icon.png", "ogp.jpg"}
+    missing_favicons = sorted(required_favicons - set(expected_assets.keys()))
+    if missing_favicons:
+        raise ValueError(f"missing required favicon/ogp assets in archive: {missing_favicons}")
     with zipfile.ZipFile(archive_path, mode="r") as zf:
         names = zf.namelist()
         if sorted(names) != sorted(expected_assets.keys()):
@@ -210,6 +235,14 @@ def verify_package(out_dir: Path) -> None:
             expected = expected_assets[name]
             if len(payload) != expected["bytes"] or sha256_bytes(payload) != expected["sha256"]:
                 raise ValueError(f"asset mismatch inside zip: {name}")
+            if name == "favicon.svg" and sha256_bytes(payload) != EXPECTED_FAVICON_SVG_SHA256:
+                raise ValueError(
+                    f"favicon.svg sha256 mismatch: {sha256_bytes(payload)} != {EXPECTED_FAVICON_SVG_SHA256}"
+                )
+            if name == "ogp.jpg" and sha256_bytes(payload) != EXPECTED_OGP_JPG_SHA256:
+                raise ValueError(
+                    f"ogp.jpg sha256 mismatch: {sha256_bytes(payload)} != {EXPECTED_OGP_JPG_SHA256}"
+                )
 
 
 def main() -> int:

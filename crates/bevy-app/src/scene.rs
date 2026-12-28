@@ -3,6 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 
 use bevy::light::{CascadeShadowConfigBuilder, NotShadowCaster, ShadowFilteringMethod};
+use bevy::pbr::{DistanceFog, FogFalloff};
 use bevy::prelude::*;
 use sync_core::coords::{
     Int3, PLOT_COUNT, box_center_and_size, compass_azimuth_deg, compass_dir_index, floor_cell,
@@ -11,7 +12,7 @@ use sync_core::coords::{
 use sync_core::protocol::{
     ClientMessage, ServerMessage, parse_server_message, sanitize_chat_message,
 };
-use sync_core::sky::DayTimeState;
+use sync_core::sky::{DayTimeState, FogConfig};
 use sync_core::world::{BlockKind, BoxId, WorldBox, WorldDiff, WorldState};
 
 use crate::config::AppConfig;
@@ -46,6 +47,46 @@ impl Default for DayNightState {
             last_applied_night: -1.0,
             last_shadow_tick: -1.0,
             force_shadow_sync: true,
+        }
+    }
+}
+
+#[derive(Resource, Clone, Copy, Debug)]
+pub struct ShadowState {
+    pub enabled: bool,
+}
+
+impl Default for ShadowState {
+    fn default() -> Self {
+        Self { enabled: true }
+    }
+}
+
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct FogState {
+    pub config: FogConfig,
+}
+
+fn build_distance_fog(fog: FogConfig, sky_rgb: [f32; 3]) -> DistanceFog {
+    if fog.enabled {
+        DistanceFog {
+            color: Color::srgb(sky_rgb[0], sky_rgb[1], sky_rgb[2]),
+            directional_light_color: Color::NONE,
+            falloff: FogFalloff::Linear {
+                start: fog.start,
+                end: fog.end,
+            },
+            ..default()
+        }
+    } else {
+        DistanceFog {
+            color: Color::srgba(sky_rgb[0], sky_rgb[1], sky_rgb[2], 0.0),
+            directional_light_color: Color::NONE,
+            falloff: FogFalloff::Linear {
+                start: 100_000.0,
+                end: 100_001.0,
+            },
+            ..default()
         }
     }
 }
@@ -130,9 +171,13 @@ pub struct PerfTracker {
     pub frame_ms: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn setup_scene(
     mut commands: Commands,
     config: Res<AppConfig>,
+    day_night: Res<DayNightState>,
+    shadow_state: Res<ShadowState>,
+    fog_state: Res<FogState>,
     walker: Res<PlayerWalker>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -144,9 +189,11 @@ pub fn setup_scene(
     // Camera uses Bevy default FOV; positioned at plot 18 south side looking north (-Z).
     let mut cam_transform = Transform::default();
     walker.sync_camera_transform(&mut cam_transform);
+    let initial_sky = day_night.state.sample();
     commands.spawn((
         Camera3d::default(),
         cam_transform,
+        build_distance_fog(fog_state.config, initial_sky.sky_rgb),
         ShadowFilteringMethod::Gaussian,
         MainCamera,
     ));
@@ -170,7 +217,7 @@ pub fn setup_scene(
     commands.spawn((
         DirectionalLight {
             illuminance: 10_200.0,
-            shadow_maps_enabled: true,
+            shadow_maps_enabled: shadow_state.enabled,
             shadow_depth_bias: 0.03,
             shadow_normal_bias: 1.8,
             ..default()
@@ -289,6 +336,8 @@ pub fn sync_world_system(
     mut render_state: ResMut<WorldRenderState>,
     mut chat_state: ResMut<ChatState>,
     mut day_night: ResMut<DayNightState>,
+    mut shadow_state: ResMut<ShadowState>,
+    mut fog_state: ResMut<FogState>,
     mut walker: ResMut<PlayerWalker>,
     mut highlight: ResMut<HighlightState>,
     mut highlight_query: Query<(&mut Transform, &mut Visibility), With<PlacementHighlight>>,
@@ -426,8 +475,19 @@ pub fn sync_world_system(
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    if !walker.is_typing_chat && keys.just_pressed(KeyCode::KeyH) {
-        toggle_highlight(&mut highlight, &mut highlight_query);
+    if !walker.is_typing_chat {
+        if keys.just_pressed(KeyCode::KeyH) {
+            toggle_highlight(&mut highlight, &mut highlight_query);
+        }
+        if keys.just_pressed(KeyCode::KeyG) {
+            shadow_state.enabled = !shadow_state.enabled;
+            if shadow_state.enabled {
+                day_night.force_shadow_sync = true;
+            }
+        }
+        if keys.just_pressed(KeyCode::KeyF) {
+            fog_state.config.toggle_enabled();
+        }
     }
     #[cfg(target_arch = "wasm32")]
     let _ = &keys;
@@ -459,6 +519,21 @@ pub fn sync_world_system(
             HudAction::SetTimeTick { tick } => {
                 day_night.state.set_tick(tick);
                 day_night.force_shadow_sync = true;
+            }
+            HudAction::ToggleShadows => {
+                shadow_state.enabled = !shadow_state.enabled;
+                if shadow_state.enabled {
+                    day_night.force_shadow_sync = true;
+                }
+            }
+            HudAction::ToggleFog => {
+                fog_state.config.toggle_enabled();
+            }
+            HudAction::SetFogRange { start, end } => {
+                fog_state.config.set_range(start, end);
+            }
+            HudAction::ResetFog => {
+                fog_state.config.reset_defaults();
             }
             HudAction::WarpPlot { index } => {
                 walker.state.warp_to_plot(index);
@@ -583,10 +658,13 @@ pub fn update_sky_and_glow_system(
     render_state: Res<WorldRenderState>,
     walker: Res<PlayerWalker>,
     palette: Res<BlockPalette>,
+    shadow_state: Res<ShadowState>,
+    fog_state: Res<FogState>,
     mut day_night: ResMut<DayNightState>,
     mut clear_color: ResMut<ClearColor>,
     mut ambient: ResMut<GlobalAmbientLight>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut camera_fog_query: Query<&mut DistanceFog, With<MainCamera>>,
     mut dir_light_query: Query<
         (&mut DirectionalLight, &mut Transform),
         With<PrimaryCelestialLight>,
@@ -622,6 +700,9 @@ pub fn update_sky_and_glow_system(
     let sample = day_night.state.sample();
 
     clear_color.0 = Color::srgb(sample.sky_rgb[0], sample.sky_rgb[1], sample.sky_rgb[2]);
+    if let Ok(mut camera_fog) = camera_fog_query.single_mut() {
+        *camera_fog = build_distance_fog(fog_state.config, sample.sky_rgb);
+    }
     ambient.color = Color::srgb(
         sample.ambient_rgb[0],
         sample.ambient_rgb[1],
@@ -641,6 +722,9 @@ pub fn update_sky_and_glow_system(
         day_night.force_shadow_sync || (shadow_tick - day_night.last_shadow_tick).abs() >= 0.5;
 
     if let Ok((mut light, mut tf)) = dir_light_query.single_mut() {
+        if light.shadow_maps_enabled != shadow_state.enabled {
+            light.shadow_maps_enabled = shadow_state.enabled;
+        }
         light.illuminance = sample.light_illuminance;
         light.color = Color::srgb(
             sample.light_rgb[0],
@@ -719,6 +803,8 @@ pub fn update_hud_system(
     render_state: Res<WorldRenderState>,
     chat_state: Res<ChatState>,
     day_night: Res<DayNightState>,
+    shadow_state: Res<ShadowState>,
+    fog_state: Res<FogState>,
     walker: Res<PlayerWalker>,
     highlight: Res<HighlightState>,
     mut hud_cache: ResMut<HudCache>,
@@ -772,6 +858,7 @@ pub fn update_hud_system(
     };
 
     let vm = HudViewModel {
+        app_version: crate::config::APP_VERSION,
         target_mode: walker.hud_target_mode,
         abs_text,
         rel_text,
@@ -790,6 +877,10 @@ pub fn update_hud_system(
         has_last_placed_cell: render_state.world.last_placed_cell.is_some(),
         day_tick,
         day_running: day_night.state.is_running,
+        shadows_enabled: shadow_state.enabled,
+        fog_enabled: fog_state.config.enabled,
+        fog_start: fog_state.config.start_u32(),
+        fog_end: fog_state.config.end_u32(),
         chat_entries: chat_state.entries.iter().cloned().collect(),
     };
 

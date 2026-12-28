@@ -11,6 +11,10 @@ pub enum HudAction {
     ToggleFlight,
     ToggleTimeRunning,
     SetTimeTick { tick: f32 },
+    ToggleShadows,
+    ToggleFog,
+    SetFogRange { start: f32, end: f32 },
+    ResetFog,
     WarpPlot { index: usize },
     WarpLastBlock,
     ResetPose,
@@ -79,7 +83,10 @@ pub enum ChatEntry {
 impl ChatEntry {
     pub fn format_native_ascii(&self) -> String {
         match self {
-            Self::Welcome => "Welcome! Bevy App (.NET Sandbox viewer)".to_owned(),
+            Self::Welcome => format!(
+                "Welcome! Bevy App (.NET Sandbox viewer) (v{})",
+                crate::config::APP_VERSION
+            ),
             Self::SyncConnectFailed { url, reason } => {
                 if reason.is_empty() {
                     format!("[Sync] Connection failed ({url})")
@@ -121,6 +128,7 @@ impl ChatEntry {
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HudViewModel {
+    pub app_version: &'static str,
     pub target_mode: bool,
     pub abs_text: String,
     pub rel_text: String,
@@ -139,6 +147,10 @@ pub struct HudViewModel {
     pub has_last_placed_cell: bool,
     pub day_tick: u32,
     pub day_running: bool,
+    pub shadows_enabled: bool,
+    pub fog_enabled: bool,
+    pub fog_start: u32,
+    pub fog_end: u32,
     pub chat_entries: Vec<ChatEntry>,
 }
 
@@ -285,6 +297,12 @@ mod imp {
             "Look:Click"
         };
         let hl = if vm.highlight_enabled { "ON" } else { "OFF" };
+        let shd = if vm.shadows_enabled { "ON" } else { "OFF" };
+        let fog_label = if vm.fog_enabled {
+            format!("{}-{}m", vm.fog_start, vm.fog_end)
+        } else {
+            "OFF".to_owned()
+        };
         let (hh, mm) = sync_core::sky::tick_to_clock_hm(vm.day_tick as f32);
         let time_mode = if vm.day_running { "Run" } else { "Pause" };
         let stream = if vm.stream_id.is_empty() {
@@ -310,13 +328,14 @@ mod imp {
             String::new()
         };
         format!(
-            "{mode_label} {} / {} / #{}# ({:.0}deg) | {flight} {speed} | Time:{hh:02}:{mm:02}({} {time_mode}) | {lock}\n{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight | P/[/] Time\n--- Chat ---\n{recent_chat}{chat_prompt}",
+            "{mode_label} {} / {} / #{}# ({:.0}deg) | {flight} {speed} | Time:{hh:02}:{mm:02}({} {time_mode}) | {lock}\n{} | v{} | stream:{stream} | epoch:{} seq:{} blocks:{} | HL:{hl} | Shd:{shd} | Fog:{fog_label} | ws:{ws_url}\nKeys: WASD/Arrows Move | Space/x2 Fly | Shift Descend/x2 Land | Qx2 Target | R Reset | T or / Chat | 0-8 Plot | L Last | V Speed | H Highlight | G Shadows | F Fog | P/[/] Time\n--- Chat ---\n{recent_chat}{chat_prompt}",
             vm.abs_text,
             vm.rel_text,
             dir_label,
             vm.azimuth_deg,
             vm.day_tick,
             status_label,
+            vm.app_version,
             vm.world_epoch,
             vm.seq,
             vm.blocks_count,

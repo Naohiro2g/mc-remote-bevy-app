@@ -53,7 +53,7 @@
   "hintMove": "うごく: WASD/やじるし / ジャンプ: Space / はじめの ばしょ: R",
   "hintFly": "とぶ: Space×2 (うえ:Space した:Shift) おりる: Shift×2",
   "hintChatToggle": "チャット: T または / | あし⇔ねらい きりかえ: Q×2",
-  "chatWelcome": "ようこそ！Bevy ウェブアプリ（.NETはこにわ に つなぐ アプリ）",
+  "chatWelcome": "ようこそ！Bevy ウェブアプリ（.NETはこにわ に つなぐ アプリ） (v{version})",
   "chatSyncConnectFailed": "[つながり] つなげませんでした ({url}): {detail}",
   "chatSyncConnectErrorDefault": "つなぎエラー",
   "chatWorldResynced": "[つながり] ワールドを あたらしく しました ({count} エリア)",
@@ -84,5 +84,14 @@
   "timeMorning": "あさ",
   "timeNoon": "ひる",
   "timeSunset": "ゆうがた",
-  "timeNight": "よる"
+  "timeNight": "よる",
+  "btnFogOn": "きり:ON",
+  "btnFogOff": "きり:OFF",
+  "fogStartLabel": "はじめ",
+  "fogEndLabel": "おわり",
+  "fogStartAria": "きりが はじまる きょり (m)",
+  "fogEndAria": "きりが こくなる きょり (m)",
+  "fogResetAria": "きりを 160–300m に もどす",
+  "btnShadowOn": "かげ:ON",
+  "btnShadowOff": "かげ:OFF"
 }
